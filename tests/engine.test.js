@@ -3,10 +3,10 @@ const { test, beforeEach } = require('node:test'), assert = require('node:assert
 
 let store, calls, answer;
 const event = { addListener() {} };
-const ctx = vm.createContext({ console, URL, URLSearchParams, TextEncoder, TextDecoder, Blob, DecompressionStream, crypto: globalThis.crypto, performance, setTimeout, clearTimeout, AbortSignal, structuredClone, atob, navigator: {},
+const ctx = vm.createContext({ Intl, console, URL, URLSearchParams, TextEncoder, TextDecoder, Blob, DecompressionStream, crypto: globalThis.crypto, performance, setTimeout, clearTimeout, AbortSignal, structuredClone, atob, navigator: {},
   fetch: async (url, o = {}) => { calls.push({ url: String(url), host: new URL(url).host, body: o.body ? JSON.parse(o.body) : null, headers: o.headers || {} }); const r = await answer(calls.at(-1)); if (!r) throw new TypeError('offline'); return { ok: r.code === undefined || r.code < 300, status: r.code || 200, url: String(url), headers: new Headers(r.headers), json: async () => r.data, text: async () => r.text || JSON.stringify(r.data ?? '') }; },
   chrome: { storage: { onChanged: event, local: { get: async (k) => structuredClone(k === null ? store : k in store ? { [k]: store[k] } : {}), set: async (o) => { Object.assign(store, JSON.parse(JSON.stringify(o))); }, remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; }, clear: async () => { store = {}; }, getBytesInUse: async () => 2048 } }, permissions: { contains: async () => true } } });
-vm.runInContext(['prompts', 'core', 'enrich'].map((f) => fs.readFileSync(path.join(__dirname, '../extension', f + '.js'), 'utf8')).join('\n') + '\nglobalThis.x = { Core, Enrich, api, stream, PROMPTS };', ctx);
+vm.runInContext(['facts', 'prompts', 'core', 'enrich'].map((f) => fs.readFileSync(path.join(__dirname, '../extension', f + '.js'), 'utf8')).join('\n') + '\nglobalThis.x = { Core, Enrich, api, stream, PROMPTS };', ctx);
 const { Core, Enrich, api, stream } = ctx.x, T = Core.test, plain = (v) => JSON.parse(JSON.stringify(v)), same = (a, b) => assert.deepEqual(plain(a), b);
 const events = async (p, body) => { const out = []; await stream(p, body, (e) => { out.push(plain(e)); }); return out; };
 const groq = (o) => ({ data: { choices: [{ message: { content: typeof o === 'string' ? o : JSON.stringify(o) } }] } });
@@ -27,10 +27,21 @@ test('rejects invented facts', () => {
   assert(T.supported('telephone', '01795-271646', text)); assert(!T.supported('telephone', '01795-999999', text));
   assert(T.supported('dateOfIncorporation', '29 September 2003', text)); assert(!T.supported('dateOfIncorporation', '29 September 2008', text)); assert(!T.supported('companySize', '201-500 employees', text));
 });
-test('calculates the score instead of guessing it', () => {
-  const best = Object.fromEntries(Object.values(T.RUBRIC).flatMap((p) => Object.entries(p).map(([f, o]) => [f, Object.keys(o).sort((a, b) => o[b] - o[a])[0]])));
-  for (const mode of ['inbound', 'outbound']) { assert.equal(T.score(best, mode, true, 'NO').score, 10); assert.equal(T.score(best, mode, true, 'YES').score, 2); assert.equal(T.score({ ...best, excluded: 'yes' }, mode, true, 'NO').score, 3); }
-  same(T.score(best, 'outbound', false, 'NO').breakdown.map((b) => b.name), ['fit', 'person']); assert(T.score({ industry_match: 'invented' }, 'inbound', false, 'NO').score < 3);
+const ICP = { industries: ['Retail'], companySizes: ['51-200 employees'], domesticLocations: ['Maharashtra'], positions: ['Operations Head'] }, ALL = (m, more = {}) => Object.fromEntries(['industry', 'type', 'position', 'need', 'signals'].map((f) => [f, { m }]).concat(Object.entries(more).map(([k, v]) => [k, { m: v }])));
+const HERE = { companySize: '51-200 employees', headquarters: 'Pune, Maharashtra' }, KEEN = { intent: 'high', detail: 'detailed', urgency: 'immediate', authority: 'director_or_owner', deal_size: 'large' }, VAGUE = { intent: 'low', detail: 'vague', urgency: 'later', authority: 'staff', deal_size: 'unknown' };
+const rateIt = (mode, fit, profile, interest, more = {}) => T.score({ mode, fit, profile, interest, ...more }, more.icp || ICP, 'IN');
+test('scores fit and interest separately', () => {
+  let s = rateIt('outbound', ALL('ideal'), HERE); assert.equal(s.score, 10); assert.equal(s.label, 'Strong fit'); assert.equal(s.interest, null);
+  s = rateIt('outbound', ALL('ideal', { position: 'outside' }), HERE); assert(s.score < 4, 'an intern at a perfect company is not a lead'); assert.match(s.recommendation, /Position doesn’t match/);
+  s = rateIt('outbound', ALL('ideal', { industry: 'outside' }), HERE); assert(s.score < 4, 'a boss in the wrong industry is not a lead');
+  s = rateIt('outbound', { position: { m: 'ideal' }, need: { m: 'ideal' } }, { headquarters: 'Pune, Maharashtra' }); assert(s.score >= 7 && s.score < 10, 'missing facts do not count against a good lead'); assert.match(s.recommendation, /industry/); assert.equal(s.known, 3);
+  s = rateIt('inbound', ALL('outside'), { companySize: '5', headquarters: 'Berlin, Germany' }, KEEN); assert(s.score < 4 && s.interest === 10, 'eagerness cannot hide a bad fit');
+  s = rateIt('inbound', ALL('ideal'), HERE, VAGUE); assert(s.fit === 10 && s.interest < 4 && s.score >= 5 && s.score < 7.5); assert.match(s.recommendation, /not ready yet/);
+  s = rateIt('inbound', ALL('ideal'), HERE, KEEN); assert.equal(s.score, 10); s = rateIt('inbound', {}, {}, KEEN); assert(s.score >= 7, 'a keen buyer with an unknown company still gets a quick answer'); assert.match(s.recommendation, /Reply today/);
+  s = rateIt('outbound', {}, {}); assert.equal(s.score, null); assert.equal(s.label, 'Not enough known');
+  assert(rateIt('outbound', ALL('ideal'), HERE, {}, { excluded: { m: 'yes', why: 'Sells the same thing' } }).score <= 2); assert.equal(rateIt('inbound', ALL('ideal'), HERE, KEEN, { promotional: 'YES' }).label, 'Sales pitch');
+  assert(rateIt('inbound', ALL('ideal', { position: 'outside' }), HERE, KEEN).score > 7, 'people who write to you choose themselves'); assert.equal(rateIt('outbound', ALL('ideal', { industry: 'invented' }), HERE).factors[0].match, 'unknown');
+  assert.equal(rateIt('outbound', ALL('ideal', { industry: 'outside' }), HERE, {}, { icp: { ...ICP, weights: { industry: 'off' } } }).score, 10);
 });
 test('detects inbound and outbound', async () => {
   const { workspace } = await api('/workspace');
@@ -84,15 +95,31 @@ test('starts a second model when the first is slow', async () => {
   const [out, model] = await T.ask('hi'); ctx.setTimeout = real; same(out, { ok: 2 }); assert.equal(model, 'qwen/qwen3.8-27b'); assert.equal(n, 2);
 });
 
-const LEAD = { promotional: 'NO', clientName: 'Parveen Kumar', designation: 'CEO of Mars', mobile: '9000000000', companyName: 'Testwell Industries Pvt Ltd', recommendedSolution: { matchType: 'CLOSEST MATCH', products: ['MTS Series MCCB', 'ACME LED Flood Light', 'Warp Drive'] }, ratings: { intent: 'high' } };
-const COMPANY = { companyName: 'Testwell Industries Pvt Ltd', gstin: '27AAPFU0939F1ZA', telephone: '022-1234567', from: { companyName: 1 } };
-const pipeline = (c) => c.host === 'api.tavily.com' ? tavily('Testwell Industries Pvt Ltd') : c.host === 'api.groq.com' ? groq(c.body.messages[0].content.includes('SOURCES') ? COMPANY : LEAD) : null;
-test('sends results in steps, removes unsupported facts and remembers the answer', async () => {
+const LEAD = { promotional: 'NO', clientName: 'Parveen Kumar', designation: 'CEO of Mars', mobile: '9000000000', companyName: 'Testwell Industries Pvt Ltd', recommendedSolution: { matchType: 'CLOSEST MATCH', products: ['MTS Series MCCB', 'ACME LED Flood Light', 'Warp Drive'] }, interest: { intent: 'high' } };
+const SRC = 'Testwell Industries, a maker of control panels in Baddi, Himachal Pradesh. 51-200 employees. Director: Nita Rao, nita@testwell.example';
+const COMPANY = { companyName: 'Testwell Industries', entityType: 'private company', industry: 'Control panels', offerings: ['Control panels'], headquarters: 'Baddi, Himachal Pradesh', companySize: '51-200 employees', telephone: '022-1234567', from: { companyName: 1, industry: 1 }, people: [{ name: 'Nita Rao', title: 'Director', email: 'nita@testwell.example', phone: '9111111111' }, { name: 'Made Up', title: 'CEO' }] };
+const ASSESS = { fit: { industry: { m: 'ideal', why: 'They make panels, you target panel builders' }, position: { m: 'close', why: 'x' }, need: { m: 'ideal', why: 'y' } }, excluded: { m: 'no' }, opportunities: [{ finding: 'They build control panels', from: '1', offer: 'ACME MTS Series MCCB', why: 'Panels need breakers' }, { finding: 'z', from: '1', offer: 'Rockets', why: 'w' }, { finding: 'No live chat', from: 'check', offer: 'LED Flood Lights', why: 'q' }], need: 'Breakers for panels', gap: '', conclusion: 'A panel maker.', nextStep: 'Call the director.', openers: ['Which breakers do you fit today?'] };
+const which = (c) => { const q = c.body.messages[0].content; return q.startsWith('Build a company profile') ? COMPANY : q.startsWith('You are a careful B2B') ? ASSESS : LEAD; };
+const pipeline = (c) => c.host === 'api.tavily.com' ? { data: { results: [{ title: 'Testwell', url: 'https://source.example/a', content: SRC, raw_content: /GSTIN/.test(c.body.query) ? 'Testwell Industries Pvt Ltd. GSTIN 27AAPFU0939F1ZV' : '' }, ...(/linkedin/.test(c.body.query) ? [{ title: 'Parveen Kumar - Testwell Industries | LinkedIn', url: 'https://in.linkedin.com/in/parveen-kumar', content: 'Purchase Manager at Testwell Industries' }] : [])] } } : c.host === 'api.groq.com' ? groq(which(c)) : null;
+test('sends results in steps, checks every fact and remembers the answer', async () => {
   answer = pipeline; const body = { kind: 'email', text: MAIL, sender_email: 'p@testwell.example' }, ev = await events('/analyze', body);
-  same(ev.map((e) => e.stage), ['local', 'lead', 'company', 'final']); const d = ev.at(-1).data;
-  assert.equal(d.designation, 'Purchase Manager'); assert.equal(d.mobile, '9876543210'); same(d.recommendedSolution.products.map((p) => p.name), ['ACME MTS Series MCCB', 'LED Flood Lights']);
-  assert.equal(d.mode, 'inbound'); assert.match(d.companyProfile.confidence, /^Low, 1 of 8/); assert.equal(d.companyProfile.gstin, ''); assert.equal(d.companyProfile.telephone, '');
+  same(ev.map((e) => e.stage), ['local', 'lead', 'company', 'final']); const d = ev.at(-1).data, cp = d.companyProfile;
+  assert.equal(d.designation, 'Purchase Manager'); assert.equal(d.mobile, '9876543210'); same(d.recommendedSolution.products.map((p) => p.name), ['ACME MTS Series MCCB', 'LED Flood Lights']); assert.equal(d.mode, 'inbound');
+  assert.equal(cp.companyName, 'Testwell Industries Pvt Ltd', 'the full name is shown'); assert.equal(cp.gstin, '27AAPFU0939F1ZV'); assert.equal(cp.taxName, 'GSTIN'); assert.equal(cp.businessType, 'Private limited company'); assert.equal(cp.telephone, ''); assert.equal(cp.coreProducts, 'Control panels');
+  assert.equal(d.clientLinkedin, 'https://in.linkedin.com/in/parveen-kumar'); same(d.personas.map((x) => x.name), ['Parveen Kumar', 'Nita Rao']); assert.equal(d.personas[1].email, 'nita@testwell.example'); assert.equal(d.personas[1].phone, '');
+  const f = Object.fromEntries(d.customerSuitability.factors.map((x) => [x.id, x])); assert.match(f.industry.why, /panel builders/); assert.equal(f.size.match, 'unknown'); assert(d.customerSuitability.interest > 5);
   calls = []; const again = await events('/analyze', body); assert.equal(again.at(-1).data.cached, true); assert.equal(calls.length, 0);
+});
+test('for a website, finds people and what you could offer them', async () => {
+  answer = pipeline; const d = (await events('/analyze', { kind: 'website', url: 'https://testwell.example/', title: 'Testwell', text: '' })).at(-1).data;
+  assert.equal(d.mode, 'outbound'); same(d.personas.map((x) => x.name), ['Nita Rao']); same(d.assess.chances.map((c) => [c.offer, c.source]), [['ACME MTS Series MCCB', 'https://source.example/a']]); assert.equal(d.recommendedSolution.recommendation, 'Call the director.'); same(d.talkingPoints, ['Which breakers do you fit today?']);
+  assert.equal((await api('/leads/save', d)).updated, false); assert.equal(await api('/leads/has', d), true);
+});
+test('saved leads follow your ICP when it changes', async () => {
+  answer = pipeline; const page = { kind: 'website', url: 'https://testwell.example/', title: 'Testwell', text: '' }, before = (await events('/analyze', page)).at(-1).data; const { workspace } = await api('/workspace');
+  await api('/workspace/save', { part: 'icp', data: { ...workspace.icp, companySizes: ['1000-5000 employees'] } }); let d = await api('/known', page); assert.equal(d.customerSuitability.factors.find((f) => f.id === 'size').match, 'outside'); assert(d.customerSuitability.score < before.customerSuitability.score); assert.equal(d.stale, true);
+  calls = []; d = await api('/rerate', d); assert.equal(calls.length, 1, 'judged again without new research'); assert.equal((await api('/known', page)).stale, false);
+  await api('/workspace/save', { part: 'icp', data: { ...(await api('/workspace')).workspace.icp, weights: { industry: 'nice' } } }); d = await api('/known', page); assert.equal(d.stale, false); assert.equal(d.customerSuitability.factors.find((f) => f.id === 'industry').weight, 'nice');
 });
 test('a company website is researched once and kept until you refresh', async () => {
   answer = pipeline; const page = { kind: 'website', url: 'https://www.testwell.example/a', text: 'Testwell Industries Pvt Ltd makes panels.' }; const first = (await events('/analyze', page)).at(-1).data;
@@ -133,7 +160,7 @@ test('researches the company and ICP, and keeps your edits', async () => {
   await api('/workspace/signin', { email: 'a@fresh.example' }); await api('/workspace/save', { part: 'company', data: { tagline: 'My own words' } });
   const own = { name: 'Fresh Labs', tagline: 'AI words', telephone: '020-1234567', gstin: '27AAPFU0939F1ZV', headquarters: 'Pune, Maharashtra, India', offerings: [{ name: 'Cloud Audits' }, { name: 'Invented Rockets' }] }, icp = { positions: ['CTO', 'CTO', 'IT Head'], industries: ['Fintech'], summary: 'S' };
   answer = (c) => c.host === 'api.tavily.com' ? tavily('Fresh Labs, Pune, Maharashtra, India. We offer Cloud Audits.') : c.host === 'api.groq.com' ? groq(c.body.messages[0].content.includes('sales strategist') ? icp : own) : null;
-  const ev = await events('/workspace/build', {}); same(ev.map((e) => e.stage), ['site', 'profile', 'market', 'icp', 'done']); const c = ev.at(-1).workspace.company;
+  const ev = await events('/workspace/build', {}); same(ev.map((e) => e.stage), ['site', 'facts', 'profile', 'offers', 'market', 'icp', 'review', 'done']); const c = ev.at(-1).workspace.company;
   assert.equal(c.tagline, 'My own words'); assert.equal(c.name, 'Fresh Labs'); assert.equal(c.telephone, ''); assert.equal(c.gstin, ''); same(c.offerings.map((o) => o.name), ['Cloud Audits']); same(ev.at(-1).workspace.icp.positions, ['CTO', 'IT Head']);
   await api('/workspace/save', { part: 'icp', data: { ...ev.at(-1).workspace.icp, positions: ['Founder'] } });
   await events('/workspace/build', { what: 'icp' }); same((await api('/workspace')).workspace.icp.positions, ['Founder']);

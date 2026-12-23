@@ -39,3 +39,5 @@
 .srcs li { border: 0; }
 @media (max-width: 1040px) { .two { grid-template-columns: minmax(0, 1fr); } .aside { position: static; } .preview { height: 540px; max-width: 380px; } .spec { grid-template-columns: 1fr; gap: 12px; } }
 @media (max-width: 760px) { .shell { grid-template-columns: minmax(0, 1fr); } #menu { position: static; height: auto; flex-direction: row; overflow-x: auto; padding: 10px; } .brand, .whoami, #menu h2 { display: none; } #menu > button { white-space: nowrap; } .body { padding-top: 22px; } .top, .callout { flex-wrap: wrap; } .offer { grid-template-columns: 1fr 32px; } .offer .edit:nth-child(2) { grid-column: 1; } }
+.fold { border-color: transparent; background: none; color: var(--mute); font-weight: 500; font-size: .95em; padding: 5px 8px; } .fold[aria-pressed=true] { color: var(--ink); } .fold:hover { background: var(--soft); border-color: transparent; }
+.weights { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 32px; } .weights label { display: flex; align-items: center; justify-content: space-between; gap: 14px; } .weights select { width: 136px; padding: 6px 9px; }

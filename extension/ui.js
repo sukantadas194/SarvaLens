@@ -41,28 +41,31 @@ const COLOURS = { bg: 'Background', card: 'Sheet', hero: 'Lead header', brass: '
 
 // ---------- layout ----------
 const SECTIONS = {
-  status: ['Conversation Intelligence', { type: 'Genuine or promotional', who: 'Name and company', email: 'Sender email', time: 'Date and time taken' }],
-  fit: ['Customer Fit', { score: 'Stars and score out of 10', label: 'Label', breakdown: 'Breakdown', icp: 'Match with your ICP', recommendation: 'Recommendation' }],
-  company: ['Company Profile', { companyName: 'Organization', businessType: 'Organization type', industry: 'Industry', coreProducts: 'Products & services', description: 'Organization overview', headquarters: 'Headquarters', address: 'Company address', companySize: 'Company size', dateOfIncorporation: 'Date established', telephone: 'Landline phone', gstin: 'Tax registration ID (GSTIN)', website: 'Official website', confidence: 'Data confidence' }],
-  client: ['Client Information', { clientName: 'Contact name', designation: 'Designation', mobile: 'Phone', clientEmail: 'Email address', location: 'Location' }],
+  status: ['Conversation Intelligence', { type: 'Genuine or promotional', who: 'Name and company', email: 'Sender email', time: 'Date and time taken', pills: 'Industry, headquarters and size' }],
+  fit: ['Customer Fit', { score: 'Score', label: 'Label', recommendation: 'Recommendation', breakdown: 'Fit and interest', icp: 'Match with your ICP' }],
+  company: ['Company Profile', { companyName: 'Full name', businessType: 'Type', industry: 'Industry', coreProducts: 'Products and services', description: 'Overview', headquarters: 'Headquarters', companySize: 'Employees', gstin: 'GSTIN or tax number', dateOfIncorporation: 'Established', telephone: 'Phone', address: 'Address', website: 'Website', social: 'Social profiles', confidence: 'Data confidence' }],
+  client: ['Client Information', { clientName: 'Contact name', designation: 'Designation', mobile: 'Phone', clientEmail: 'Email address', linkedin: 'LinkedIn', location: 'Location' }],
   enquiry: ['Enquiry Details', { enquiryFor: 'Enquiry for', match: 'Matching products or services', recommendation: 'Recommended action', conclusion: 'Executive summary' }],
   actions: ['Action buttons', {}],
   enriched: ['Enriched Details', {}],
   openers: ['Good Openers', {}],
-  sources: ['Sources', {}],
+  sources: ['All sources', {}],
 };
-const OUTBOUND = { enquiry: 'What You Could Offer', openers: 'Conversation Openers' };
-const OUT_FIELDS = { enquiryFor: 'Possible need', email: 'Email', recommendation: 'Recommended action' };
+const OUTBOUND = { client: 'Personas', enquiry: 'What You Could Offer', openers: 'Conversation Openers' };
+const OUT_FIELDS = { enquiryFor: 'Likely need', match: 'What we found, and what fits', recommendation: 'Next step' };
+const FOLDS = (id) => !/status|actions/.test(id); // sections that can be opened and closed
 const defaultLayout = (mode) => ['status', 'fit', 'company', 'client', 'enriched', 'enquiry', ...(mode === 'outbound' ? ['openers', 'actions'] : ['actions', 'openers']), 'sources']
-  .map((id) => ({ id, on: true, fields: Object.keys(SECTIONS[id][1]).map((f) => ({ id: f, on: true })) }));
+  .map((id) => ({ id, on: id !== 'sources', open: true, fields: Object.keys(SECTIONS[id][1]).filter((f) => !(id === 'client' && mode === 'outbound')).map((f) => ({ id: f, on: true })) }));
 const BUILTIN = { save: 'Save lead', reply: 'Draft reply', whatsapp: 'WhatsApp', refresh: 'Refresh', enrich: 'Enrich contact', email: 'Email', summary: 'Copy summary' };
 const defaultButtons = () => Object.keys(BUILTIN).map((id, i) => ({ id, kind: 'builtin', name: '', on: i < 5, slot: i }));
-const defaults = () => ({ theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : 'globe', colours: {}, look: 4, font: 'Schibsted', size: 14, buttonStyle: 'soft', layout: { inbound: defaultLayout('inbound'), outbound: defaultLayout('outbound') }, buttons: defaultButtons() });
+const defaults = () => ({ theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : 'globe', colours: {}, look: 5, font: 'Schibsted', size: 14, buttonStyle: 'soft', layout: { inbound: defaultLayout('inbound'), outbound: defaultLayout('outbound') }, buttons: defaultButtons() });
 // Adds anything newer versions introduce to a layout or button list you saved earlier.
 function upgrade(saved) {
   const ui = { ...defaults(), ...(saved || {}) };
-  if (saved && saved.look !== 4) Object.assign(ui, { look: 4, colours: {}, font: 'Schibsted', buttonStyle: 'soft' }); // version 4 has a new design
+  if (saved && !(saved.look >= 4)) Object.assign(ui, { colours: {}, font: 'Schibsted', buttonStyle: 'soft' }); // version 4 has a new design
+  if (saved && saved.look !== 5) { for (const m of ['inbound', 'outbound']) for (const x of ui.layout[m]) if (x.id === 'sources') x.on = false; ui.look = 5; } // sources are now shown on each card
   for (const mode of ['inbound', 'outbound']) defaultLayout(mode).forEach((s, i) => { if (!ui.layout[mode].some((x) => x.id === s.id)) ui.layout[mode].splice(i, 0, s); });
+  for (const mode of ['inbound', 'outbound']) for (const s of defaultLayout(mode)) { const mine = ui.layout[mode].find((x) => x.id === s.id); mine.open ??= true; const known = s.fields.map((f) => f.id); mine.fields = [...mine.fields.filter((f) => known.includes(f.id)), ...s.fields.filter((f) => !mine.fields.some((x) => x.id === f.id))]; }
   for (const b of defaultButtons()) if (!ui.buttons.some((x) => x.id === b.id)) ui.buttons.push(b);
   return ui;
 }
@@ -92,59 +95,93 @@ const fact = (ic, label, value, src, wide) => value ? el('div', { className: 'fa
 const phoneText = (p) => /^[6-9]\d{9}$/.test(p) ? p.slice(0, 5) + ' ' + p.slice(5) : p;
 function avatar(logo, name) { return logo ? el('span', { className: 'av pic' }, el('img', { src: logo, alt: '' })) : el('span', { className: 'av', 'aria-hidden': 'true' }, (String(name || '').replace(/^(the|mr|ms|mrs|dr)\.?\s+/i, '').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()); }
 // The score is drawn as the rim of the lens.
-function lens(score) {
-  const n = el('div', { className: 'lens', role: 'img', 'aria-label': score == null ? 'Working out the score' : `Score ${score} out of 10` }), ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'svg');
+function lens(score, wait = score == null) {
+  const n = el('div', { className: 'lens', role: 'img', 'aria-label': score == null ? wait ? 'Working out the score' : 'Not enough known for a score' : `Score ${score} out of 10` }), ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'svg');
   g.setAttribute('viewBox', '0 0 64 64');
   for (const cls of ['rim', 'arc']) { const c = document.createElementNS(ns, 'circle'); for (const [k, v] of Object.entries({ cx: 32, cy: 32, r: 28, pathLength: 100, class: cls })) c.setAttribute(k, v); g.append(c); }
-  if (score != null) n.style.setProperty('--p', score * 10); else n.classList.add('wait');
-  n.append(g, el('b', {}, score == null ? '' : String(score))); return n;
+  if (score != null) n.style.setProperty('--p', score * 10); else n.classList.add(wait ? 'wait' : 'nil');
+  n.append(g, el('b', {}, score == null ? wait ? '' : '?' : String(score))); return n;
 }
-const WORD = { ideal: 'Ideal', close: 'Close', outside: 'Outside', unknown: 'Not known', high: 'High', medium: 'Medium', low: 'Low', none: 'None' };
-const MARK = { ideal: 'ideal', high: 'ideal', close: 'close2', medium: 'close2', outside: 'outside', none: 'outside', low: 'outside', unknown: 'unknown' };
-const PART = { fit: 'ICP fit', person: 'Position', revenue: 'Revenue', engagement: 'Engagement' };
-const FACT_ICON = { companyName: 'org', businessType: 'bank', industry: 'industry', coreProducts: 'product', description: 'about', headquarters: 'hq', address: 'address', companySize: 'people', dateOfIncorporation: 'calendar', telephone: 'phone', gstin: 'tax', website: 'web', confidence: 'gauge' };
-const CLIENT_ICON = { clientName: 'user', designation: 'role', mobile: 'mobile', clientEmail: 'email', location: 'pin' };
+const MARK = { ideal: 'ideal', close: 'close2', outside: 'outside', unknown: 'unknown' };
+const FACT_ICON = { companyName: 'org', industry: 'industry', coreProducts: 'product', description: 'about', headquarters: 'hq', address: 'address', companySize: 'people', dateOfIncorporation: 'calendar', telephone: 'phone', gstin: 'tax', website: 'web', confidence: 'gauge' };
+const CLIENT_ICON = { clientName: 'user', designation: 'role', mobile: 'mobile', clientEmail: 'email', location: 'pin', linkedin: 'linkedin' };
+const SOCIAL_NAME = { linkedin: 'LinkedIn', instagram: 'Instagram', facebook: 'Facebook', x: 'X', youtube: 'YouTube', whatsapp: 'WhatsApp', github: 'GitHub', pinterest: 'Pinterest', threads: 'Threads', tiktok: 'TikTok' };
 const ago = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
+const siteName = (u) => { try { return new URL(u).hostname.replace(/^(www|in|m)\./, ''); } catch { return ''; } };
+// Where a card's facts come from: the names of the sites, in one row.
+function sourceRow(urls) { const seen = new Map(); for (const u of urls || []) { const n = webUrl(u || '') && siteName(webUrl(u)); if (n && !seen.has(n)) seen.set(n, webUrl(u)); } return seen.size ? el('div', { className: 'from2' }, icon('sources', 15), sr('Sources'), [...seen].slice(0, 6).map(([n, u]) => el('a', { href: u, target: '_blank', rel: 'noreferrer', title: u }, n))) : ''; }
+const socialRow = (s) => { const list = Object.keys(SOCIAL_NAME).map((k) => [k, s?.[k]]).filter(([, u]) => u && webUrl(u)); return list.length ? el('div', { className: 'soc' }, list.map(([k, u]) => el('a', { href: webUrl(u), target: '_blank', rel: 'noreferrer', title: SOCIAL_NAME[k] || k, 'aria-label': SOCIAL_NAME[k] || k }, icon('s_' + k, 19)))) : null; };
+const findPeople = (org, title) => 'https://www.linkedin.com/search/results/people/?keywords=' + encodeURIComponent(`${title} ${org}`);
+// One person: who they are first, then every way to reach them.
+function persona(x, ctx) {
+  const ways = [x.email && [['email', 'Email'], x.email], x.phone && [['mobile', 'Phone'], phoneText(x.phone)]].filter(Boolean);
+  return el('li', { className: 'per' + (x.main ? ' main' : '') }, el('div', { className: 'pername' }, avatar('', x.name), el('div', {}, el('b', {}, x.name), el('span', {}, x.title || 'Position not found')), x.linkedin ? el('a', { className: 'ib', href: webUrl(x.linkedin), target: '_blank', rel: 'noreferrer', title: 'LinkedIn profile', 'aria-label': `LinkedIn profile of ${x.name}` }, icon('linkedin', 19)) : ''),
+    ways.length ? el('dl', {}, ways.map(([[ic, l], v]) => line(ic, l, v, copyBtn(l, v)))) : '', !x.email || !x.phone ? el('button', { className: 'quiet add', onclick: (e) => ctx.onPersona?.(x, e.currentTarget) }, icon('enrich', 16), !x.email && !x.phone ? 'Find email and phone' : x.email ? 'Find phone' : 'Find email') : '');
+}
 
+const folds = new Map(); // opened or closed by hand, until the panel is closed
 function drawResult(d, ui, ctx = {}) {
-  const mode = d.mode || (d.kind === 'email' ? 'inbound' : 'outbound'), out = mode === 'outbound', cp = d.companyProfile, rs = d.recommendedSolution, fit = d.customerSuitability, loading = ctx.loading;
+  const mode = d.mode || (d.kind === 'email' ? 'inbound' : 'outbound'), out = mode === 'outbound', cp = d.companyProfile, rs = d.recommendedSolution, fit = d.customerSuitability, loading = ctx.loading, chances = d.assess?.chances || [];
   const shown = (sec, f) => { const x = ui.layout[mode].find((y) => y.id === sec); return x?.on && x.fields.find((y) => y.id === f)?.on; };
-  const label = (sec, f) => (out && OUT_FIELDS[f] && sec === 'enquiry' ? OUT_FIELDS[f] : SECTIONS[sec][1][f]);
-  const section = (id, aside, ...kids) => { const n = el('section', { className: 'sec', 'aria-label': (out && OUTBOUND[id]) || SECTIONS[id][0] }, el('h2', {}, icon(id, 18), el('span', {}, (out && OUTBOUND[id]) || SECTIONS[id][0]), aside || ''), ...kids); n.style.setProperty('--c', `var(--${/sources|enriched/.test(id) ? 'accent' : id})`); n.style.setProperty('--ct', `var(--${/sources|enriched/.test(id) ? 'link' : id + '-text'})`); return n; };
-  const org = d.companyName || cp?.companyName, person = d.clientName && d.clientName !== org ? d.clientName : '';
+  const label = (sec, f) => (out && OUT_FIELDS[f] && sec === 'enquiry' ? OUT_FIELDS[f] : SECTIONS[sec][1][f]), titleOf = (id) => (out && OUTBOUND[id]) || SECTIONS[id][0];
+  const section = (id, aside, ...kids) => {
+    const at = mode + id, start = ui.layout[mode].find((x) => x.id === id)?.open !== false, isOpen = () => ctx.preview ? start : folds.get(at) ?? start, body = el('div', { className: 'secbody', id: 'sec-' + (ctx.preview ? 'p-' : '') + id }, ...kids), n = el('section', { className: 'sec', 'aria-label': titleOf(id) });
+    const b = el('button', { className: 'sechead', type: 'button', onclick: () => { const now = n.classList.toggle('shut'); body.hidden = now; b.setAttribute('aria-expanded', String(!now)); if (!ctx.preview) folds.set(at, !now); } }, icon(id === 'client' && out ? 'personas' : id, 18), el('span', {}, titleOf(id)), aside || '', icon('caret', 15));
+    body.hidden = !isOpen(); n.classList.toggle('shut', !isOpen()); b.setAttribute('aria-expanded', String(isOpen())); n.append(el('h2', {}, b), body);
+    n.style.setProperty('--c', `var(--${/sources|enriched/.test(id) ? 'accent' : id})`); n.style.setProperty('--ct', `var(--${/sources|enriched/.test(id) ? 'link' : id + '-text'})`); return n;
+  };
+  const org = cp?.companyName || d.companyName, person = d.clientName && d.clientName !== org ? d.clientName : '', spam = d.promotional === 'YES';
+  // These are always listed, so you can see what couldn't be found.
+  const fact2 = (f, ic, name, value, src, wide, find) => value ? fact(ic, name, value, src, wide) : loading ? null : el('div', { className: 'fact none' + (wide ? ' wide' : '') }, el('dt', {}, icon(ic, 15), name), el('dd', {}, 'Not found', find ? el('a', { className: 'src', href: find, target: '_blank', rel: 'noreferrer', title: 'Look it up in the official register', 'aria-label': 'Look up the ' + name }, icon('search', 13)) : ''));
+  const CORE = /companyName|businessType|industry|coreProducts|headquarters|companySize|gstin/;
+  const companyFact = (f) => { const ic = f === 'businessType' ? cp.kindIcon || 'org' : f === 'companyName' ? cp.kindIcon || 'org' : FACT_ICON[f], name = f === 'gstin' ? cp.taxName || 'Tax number' : label('company', f), v = f === 'website' ? cp.website && link(cp.website) : cp[f], src = f === 'gstin' ? cp.gstSource : '', wide = /coreProducts|description|address|companyName|confidence|gstin/.test(f);
+    if (f === 'social') { const row = socialRow(cp.social); return row && el('div', { className: 'fact wide' }, el('dt', {}, icon('share', 15), label('company', f)), el('dd', {}, row)); }
+    return CORE.test(f) ? fact2(f, ic, name, v, src, wide, f === 'gstin' ? cp.taxLook : '') : fact(ic, name, v, src, wide); };
   const parts = {
     status: {
-      type: () => el('p', { className: 'kind' }, icon(d.kind === 'linkedin' ? 'linkedin' : d.kind === 'website' ? 'web' : 'email', 15), d.promotional === 'YES' ? 'Sales pitch' : !d.promotional ? 'Reading' : out ? 'Prospect' : 'Genuine enquiry'),
-      who: () => el('div', { className: 'who' }, avatar(cp?.logo, org || person), el('div', {}, el('h1', {}, person || org || 'Reading this page'), [person && d.designation, person ? org : cp?.industry].filter(Boolean).map((t) => el('p', {}, t)))),
-      email: () => null, // shown with a copy button under Client Information
-      time: () => d.at && el('p', { className: 'when' }, d.cached ? `Saved ${ago(d.at)}` : new Date(d.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (d.ms ? `, ready in ${(d.ms / 1000).toFixed(1)} s` : '')),
+      type: () => el('p', { className: 'kind' }, icon(d.kind === 'linkedin' ? 'linkedin' : d.kind === 'website' ? 'web' : 'email', 15), !d.promotional ? 'Reading' : out ? 'Prospect' : d.cached ? 'Email, looked at ' + ago(d.at) : 'Email'),
+      who: () => el('div', { className: 'who' }, avatar(cp?.logo, org || person), el('div', {}, el('h1', {}, person || org || 'Reading this page'), [person && d.designation, person ? org : cp?.businessType].filter(Boolean).map((t) => el('p', {}, t)))),
+      email: () => null, pills: () => null,
+      time: () => out && d.at && el('p', { className: 'when' }, d.cached ? `Saved ${ago(d.at)}` : new Date(d.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (d.ms ? `, ready in ${(d.ms / 1000).toFixed(1)} s` : '')),
     },
     fit: fit && {
       recommendation: () => el('p', { className: 'say' }, fit.recommendation),
-      breakdown: () => el('div', { className: 'bars' }, fit.breakdown.map((b) => { const i = el('i'); i.style.setProperty('--v', 100 * b.value / b.max + '%'); return el('div', {}, el('span', {}, PART[b.name] || b.name), el('b', {}, String(b.value), el('small', {}, ' of ' + b.max)), i); })),
-      icp: () => el('ul', { className: 'match' }, (fit.icp || []).map((m) => el('li', { className: 'k-' + (MARK[m.match] || 'unknown'), title: WORD[m.match] || m.match }, icon(MARK[m.match] || 'unknown', 17), el('span', {}, m.name), el('em', {}, WORD[m.match] || m.match)))),
+      breakdown: () => (fit.fit ?? fit.interest) != null && el('div', { className: 'bars' }, [['Fit with your ICP', fit.fit], ['Interest in buying', fit.interest]].filter(([, v]) => v != null).map(([n, v]) => { const i = el('i'); i.style.setProperty('--v', v * 10 + '%'); return el('div', {}, el('span', {}, n), el('b', {}, String(v), el('small', {}, ' of 10')), i); })),
+      icp: () => el('div', {}, el('ul', { className: 'match' }, (fit.factors || []).map((m) => el('li', { className: 'k-' + (MARK[m.match] || 'unknown') }, icon(MARK[m.match] || 'unknown', 17), el('div', {}, el('span', {}, m.name, m.weight === 'must' ? el('i', { title: 'Your ICP says this must match' }, 'Must') : ''), el('small', {}, m.why || { ideal: 'Matches', close: 'Close', outside: 'Outside', unknown: 'Not found yet' }[m.match]))))), fit.of ? el('p', { className: 'gap' }, icon('scale', 16), `${fit.known} of ${fit.of} checked. What isn’t known counts neither for nor against.`) : ''),
     },
-    company: cp && Object.fromEntries(Object.keys(SECTIONS.company[1]).map((f) => [f, () => fact(FACT_ICON[f], label('company', f), f === 'website' ? cp.website && link(cp.website) : cp[f], f === 'gstin' ? cp.gstSource : cp.factSources?.[f], /coreProducts|description|address|companyName|confidence/.test(f))])),
-    client: Object.fromEntries(Object.keys(SECTIONS.client[1]).map((f) => [f, () => line(CLIENT_ICON[f], label('client', f), f === 'mobile' ? d[f] && phoneText(d[f]) : d[f], d[f] ? copyBtn(label('client', f), d[f]) : '')])),
+    company: cp && Object.fromEntries(Object.keys(SECTIONS.company[1]).map((f) => [f, () => companyFact(f)])),
+    client: Object.fromEntries(Object.keys(SECTIONS.client[1]).map((f) => [f, () => f === 'linkedin' ? d.clientLinkedin && line('linkedin', 'LinkedIn', link(d.clientLinkedin, 'LinkedIn profile'), copyBtn('LinkedIn link', d.clientLinkedin)) : line(CLIENT_ICON[f], label('client', f), f === 'mobile' ? d[f] && phoneText(d[f]) : d[f], d[f] ? copyBtn(label('client', f), d[f]) : '')])),
     enquiry: rs && {
       enquiryFor: () => d.enquiryFor && el('p', { className: 'say' }, d.enquiryFor),
-      match: () => rs.products?.length ? el('div', { className: 'para' }, el('h3', {}, { 'EXACT MATCH': 'You offer exactly this', 'CLOSEST MATCH': 'Your closest match', ALTERNATIVE: 'An alternative you offer' }[rs.matchType] || 'Possible match'), el('ul', { className: 'offerlist' }, rs.products.map((p) => el('li', {}, icon('check', 16), el('div', {}, el('b', {}, p.name), p.details ? el('span', {}, p.details) : '')))), rs.gapAnalysis ? el('p', { className: 'gap' }, icon('warn', 16), rs.gapAnalysis) : '') : el('p', { className: 'gap' }, icon('info', 16), 'Nothing in your company profile matches this.'),
+      match: () => out && chances.length ? el('ul', { className: 'chances' }, chances.map((c) => el('li', {}, el('p', {}, c.finding), el('div', {}, icon('check', 16), el('p', {}, el('b', {}, c.offer), c.why ? ' ' + c.why : ''))))) : rs.products?.length ? el('div', { className: 'para' }, el('h3', {}, { 'EXACT MATCH': 'You offer exactly this', 'CLOSEST MATCH': 'Your closest match', ALTERNATIVE: 'An alternative you offer' }[rs.matchType] || 'Possible match'), el('ul', { className: 'offerlist' }, rs.products.map((p) => el('li', {}, icon('check', 16), el('div', {}, el('b', {}, p.name), p.details ? el('span', {}, p.details) : ''))))) : el('p', { className: 'gap' }, icon('info', 16), out ? 'Nothing public shows a need for what you sell.' : 'Nothing in your company profile matches this.'),
       recommendation: () => rs.recommendation && el('div', { className: 'para' }, el('h3', {}, 'Next step'), el('p', {}, rs.recommendation)),
-      conclusion: () => d.conclusion && el('div', { className: 'para' }, el('h3', {}, 'In short'), el('p', {}, d.conclusion)),
+      conclusion: () => el('div', { className: 'para' }, d.conclusion ? [el('h3', {}, 'In short'), el('p', {}, d.conclusion)] : '', rs.gapAnalysis ? el('p', { className: 'gap' }, icon('warn', 16), rs.gapAnalysis) : ''),
     },
   };
+  const cpSources = [...Object.values(cp?.factSources || {}), cp?.gstSource, ...(d.sources || []).map((x) => x.url)];
+  const where = { fit: () => ['industry', 'headquarters', 'companySize'].map((f) => cp?.factSources?.[f]).concat(chances[0]?.source, d.sources?.[0]?.url), company: () => cpSources, client: () => out ? [] : [d.clientLinkedin], enquiry: () => chances.map((c) => c.source), openers: () => out ? chances.map((c) => c.source) : [] };
   return ui.layout[mode].filter((s) => s.on).flatMap((s) => {
-    if (s.id === 'actions') return loading ? [] : [dock(ui, ctx.onAction, d), el('div', { id: ctx.preview ? '' : 'draft' })];
+    if (s.id === 'actions') return loading ? [] : [dock(ui, ctx.onAction, d, ctx.saved), el('div', { id: ctx.preview ? '' : 'draft' })];
     if (s.id === 'enriched') return d.enrichment ? section('enriched', '', enrichedRows(d.enrichment)) : [];
-    if (s.id === 'openers') return d.talkingPoints?.length ? section('openers', '', el('ul', { className: 'openers' }, d.talkingPoints.map((t) => el('li', {}, el('p', {}, t), copyBtn('opener', t))))) : [];
-    if (s.id === 'sources') return loading || !d.sources?.length ? [] : section('sources', '', el('ul', { className: 'srcs' }, d.sources.map((x) => el('li', {}, link(x.url, x.title), el('span', {}, new URL(webUrl(x.url) || 'https://-').hostname.replace(/^www\./, ''))))), d.removedFacts?.length ? el('p', { className: 'gap' }, icon('shield', 16), d.removedFacts.length === 1 ? 'One detail was left out because no source backed it up.' : `${d.removedFacts.length} details were left out because no source backed them up.`) : '');
+    if (s.id === 'openers') return d.talkingPoints?.length ? section('openers', '', el('ul', { className: 'openers' }, d.talkingPoints.map((t) => el('li', {}, el('p', {}, t), copyBtn('opener', t)))), sourceRow(where.openers())) : [];
+    if (s.id === 'sources') return loading || !d.sources?.length ? [] : section('sources', '', el('ul', { className: 'srcs' }, d.sources.map((x) => el('li', {}, link(x.url, x.title), el('span', {}, siteName(webUrl(x.url) || 'https://-'))))));
+    if (s.id === 'client' && out) {
+      const list = d.personas || []; if (!list.length && loading) return section('client', '', ghost()); if (loading) return section('client', '', el('ul', { className: 'pers' }, list.map((x) => persona(x, ctx))));
+      const roles = (ctx.positions || []).filter((t) => !list.some((x) => x.title.toLowerCase().includes(t.toLowerCase()))).slice(0, 4);
+      return section('client', '', list.length ? el('ul', { className: 'pers' }, list.map((x) => persona(x, ctx))) : el('p', { className: 'dim' }, 'No names were found in public sources.'), roles.length && org ? el('div', { className: 'para look' }, el('h3', {}, list.length ? 'Also worth finding, on LinkedIn' : 'Who to look for, on LinkedIn'), el('div', { className: 'roles' }, roles.map((t) => el('a', { href: findPeople(org, t), target: '_blank', rel: 'noreferrer' }, icon('search', 13), t)))) : '', el('button', { className: 'quiet add', onclick: (e) => ctx.onPeople?.(e.currentTarget) }, icon('personas', 16), 'Find more people'), cp?.email || cp?.telephone ? el('dl', { className: 'lns general' }, line('email', 'Company email', cp.email, copyBtn('Company email', cp.email)), line('phone', 'Company phone', cp.telephone, copyBtn('Company phone', cp.telephone))) : '', sourceRow(list.map((x) => x.source)));
+    }
     const have = parts[s.id];
     if (!have) return loading ? section(s.id, '', ghost()) : [];
     const kids = s.fields.filter((f) => f.on && have[f.id]).map((f) => have[f.id]()).filter(Boolean);
-    if (s.id === 'status') return el('section', { className: 'head', 'aria-label': 'Lead' }, el('div', {}, kids), shown('fit', 'score') && (fit || loading) ? lens(fit?.score) : '');
+    if (s.id === 'status') {
+      const size = cp?.companySize && cp.companySize.replace(/\s*employees?/i, ''), pills = shown('status', 'pills') ? [['industry', 'Industry', cp?.industry], ['hq', 'Headquarters', cp?.headquarters?.split(',').slice(0, 2).join(',')], ['people', 'Employees', size && size + ' people']].filter(([, , v]) => v) : [];
+      const head = el('section', { className: 'head', 'aria-label': 'Lead' }, el('div', { className: 'headtop' }, el('div', {}, kids), shown('fit', 'score') && !spam && (fit || loading) ? lens(fit ? fit.score : null, !fit) : ''), pills.length ? el('ul', { className: 'pills' }, pills.map(([ic, l, v]) => el('li', { title: `${l}: ${v}` }, icon(ic, 14), sr(l), el('span', {}, v)))) : loading ? el('ul', { className: 'pills' }, el('li', { className: 'soon' }), el('li', { className: 'soon' })) : '');
+      const mail = d.senderEmail || d.clientEmail, facts3 = out || !d.at ? [] : [shown('status', 'type') && d.promotional && el('span', { className: 'verdict ' + (spam ? 'no' : 'yes') }, icon(spam ? 'pitch' : 'genuine', 17), spam ? 'Promotional' : 'Genuine'), shown('status', 'email') && mail && el('span', { className: 'mail3' }, icon('email', 16), el('span', {}, mail), copyBtn('Sender email', mail)), shown('status', 'time') && el('span', { className: 'dim' }, icon('calendar', 15), new Date(d.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }), d.ms ? [icon('timer', 15), `${(d.ms / 1000).toFixed(1)} s`] : '')].filter(Boolean);
+      return [head, facts3.length ? el('section', { className: 'intel', 'aria-label': 'Conversation Intelligence' }, el('h2', {}, icon('status', 17), 'Conversation Intelligence'), facts3) : ''];
+    }
     if (!kids.length) return [];
     const grade = s.id === 'fit' && shown('fit', 'label') ? el('span', { className: 'grade g-' + fit.priority }, fit.label) : '';
-    return section(s.id, grade, s.id === 'company' ? el('dl', { className: 'facts2' }, kids) : s.id === 'client' ? el('dl', { className: 'lns' }, kids) : kids);
+    return section(s.id, grade, s.id === 'company' ? el('dl', { className: 'facts2' }, kids) : s.id === 'client' ? el('dl', { className: 'lns' }, kids) : kids, loading ? '' : sourceRow(where[s.id]?.() || []));
   });
 }
 const RICH = { name: ['user', 'Name'], title: ['role', 'Designation'], email: ['email', 'Email'], phone: ['mobile', 'Phone'], location: ['pin', 'Location'], linkedin: ['linkedin', 'LinkedIn'], company: ['org', 'Company'], website: ['web', 'Website'], industry: ['industry', 'Industry'], size: ['people', 'Employees'], founded: ['calendar', 'Founded'], headquarters: ['hq', 'Headquarters'], revenue: ['money', 'Revenue'], companyPhone: ['phone', 'Company phone'] };
@@ -155,11 +192,11 @@ function enrichedRows(e) {
 const ACT_ICON = { save: 'save', reply: 'reply', whatsapp: 'whatsapp', refresh: 'refresh', enrich: 'enrich', email: 'mail', summary: 'summary', ai: 'ai', link: 'link', copy: 'copy' };
 const SHORT = { save: 'Save lead', reply: 'Reply', whatsapp: 'WhatsApp', refresh: 'Refresh', enrich: 'Enrich', email: 'Email', summary: 'Copy all' };
 // Stays at the bottom of the panel while you read. The first button is the main one.
-function dock(ui, onAction, d) {
+function dock(ui, onAction, d, saved) {
   const list = ui.buttons.filter((b) => b.on); if (!list.length) return '';
   return el('section', { className: 'dock', 'aria-label': 'Actions' }, list.map((b, i) => {
-    const full = b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Draft message' : BUILTIN[b.id]) || 'Button', c = buttonColour(ui, b);
-    const n = el('button', { className: 'act' + (i ? '' : ' main'), title: full, 'aria-label': full, onclick: (e) => onAction?.(b, e.currentTarget), disabled: (b.id === 'whatsapp' && d && !d.mobile) || (b.id === 'email' && d && !d.clientEmail) }, icon(ACT_ICON[b.id] || ACT_ICON[b.kind] || 'lightning', i ? 21 : 18), el('span', {}, i ? b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Message' : SHORT[b.id]) || full : full));
+    const kept = saved && b.id === 'save', full = kept ? 'Saved' : b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Draft message' : BUILTIN[b.id]) || 'Button', c = buttonColour(ui, b);
+    const n = el('button', { className: 'act' + (i ? '' : ' main') + (kept ? ' done' : ''), title: full, 'aria-label': full, onclick: (e) => onAction?.(b, e.currentTarget), disabled: (b.id === 'whatsapp' && d && !d.mobile) || (b.id === 'email' && d && !d.clientEmail) }, icon(kept ? 'check' : ACT_ICON[b.id] || ACT_ICON[b.kind] || 'lightning', i ? 21 : 18), el('span', {}, i ? (kept && 'Saved') || b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Message' : SHORT[b.id]) || full : full));
     n.style.setProperty('--b', c); n.style.setProperty('--bi', inkOn(c)); n.style.setProperty('--bt', readable(c, ui.colours.card || THEMES[ui.theme].card, 3)); return n;
   }));
 }

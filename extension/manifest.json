@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SarvāLens",
-  "version": "4.0.0",
+  "version": "5.0.0",
   "description": "Turns any email, LinkedIn profile or company website into a researched, scored sales lead.",
   "minimum_chrome_version": "122",
   "icons": {

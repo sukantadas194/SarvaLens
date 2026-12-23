@@ -22,6 +22,8 @@ Everything needed to publish SarvāLens on the Chrome Web Store, where people in
 >
 > • Adjusts to inbound enquiries and outbound prospects
 > • Researches your company from your work email and prepares an ideal customer profile you can edit
+> • Scores every lead on seven points, with a reason for each
+> • Suggests people to talk to and what you could offer them, with what was found on their website
 > • Shows the source of company facts and leaves out facts no source supports
 > • Drafts replies and first messages
 > • Connects to Apollo.io, Lusha, Hunter and other contact services with your own key

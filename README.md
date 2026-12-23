@@ -24,8 +24,12 @@
 - **Works by itself.** Open a page and the research starts. Switch **Auto** off if you'd rather decide each time.
 - **Remembers.** Every person and company is kept in your history, so nobody is researched twice. Press Refresh for a new look.
 - **Prepares your company profile and ideal customer** from your work email. You can edit everything, and your edits are never overwritten.
-- **Adjusts to inbound and outbound.** An enquiry is scored on fit, revenue and engagement. A prospect is scored on fit and position.
-- **Shows where facts come from.** Facts that no source supports are left out.
+- **Adjusts to inbound and outbound.** An enquiry is scored on fit and on interest in buying. A prospect is scored on fit.
+- **Scores with reasons.** Industry, position, need, size, place, kind of company and buying signals are each checked against your ideal customer. You decide which ones must match. What isn't known counts neither for nor against.
+- **Profiles the company.** Full name, kind of organisation, industry, products, headquarters, size and social profiles. In India it looks for the GSTIN, elsewhere for the local tax number, and links to the official register when it isn't public.
+- **Finds people to talk to,** with their position, LinkedIn, email and phone where these are public or your contact services have them.
+- **Finds what you could offer.** It reads their website and news for what *you* sell, whatever that is, and names what it found behind every idea.
+- **Shows where facts come from.** Every card lists its sources.
 - **Uses the AI you choose.** Groq, Gemini, Mistral, Cohere, Hugging Face or Cloudflare, with as many keys as you like for each.
 - **Fills in missing contact details** from Apollo.io, Lusha, Selling.com, Hunter, People Data Labs, Prospeo, RocketReach or ContactOut, with your own keys.
 
@@ -96,7 +100,7 @@ Plain JavaScript, with no packages and no build step.
 ```bash
 git clone https://github.com/sukantadas194/SarvaLens
 cd SarvaLens
-node --test tests/engine.test.js      # needs no keys
+node --test tests/*.test.js      # needs no keys
 ```
 
 To try your changes, press **Load unpacked** on the Extensions page and choose the `extension` folder.
@@ -104,6 +108,7 @@ To try your changes, press **Load unpacked** on the Extensions page and choose t
 | File | What is inside |
 |---|---|
 | `extension/core.js` | Reading, research, AI with fallback, scoring and storage |
+| `extension/facts.js` | Tax numbers, full names, kinds of organisation, places, sizes and website checks |
 | `extension/enrich.js` | The contact services |
 | `extension/prompts.js` | Instructions for the AI |
 | `extension/panel.js`, `settings.js`, `ui.js` | The side panel, the settings page and what they share |

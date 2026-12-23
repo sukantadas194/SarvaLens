@@ -91,7 +91,7 @@ const Enrich = (() => {
 
   function identity(d) {
     const bits = String(d.clientName || '').trim().replace(/^(mr|ms|mrs|dr|er)\.?\s+/i, '').split(/\s+/).filter(Boolean), email = String(d.clientEmail || '').toLowerCase(), page = String(d.url || '');
-    return { name: bits.join(' '), first: bits[0] || '', last: bits.length > 1 ? bits.at(-1) : '', email, domain: Core.hostOf(d.companyProfile?.website || Core.domainOf(email) || '.'), company: String(d.companyName || ''), linkedin: /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(page) ? page : '' };
+    return { name: bits.join(' '), first: bits[0] || '', last: bits.length > 1 ? bits.at(-1) : '', email, domain: Core.hostOf(d.companyProfile?.website || Core.domainOf(email) || '.'), company: String(d.companyName || ''), linkedin: [d.linkedin, d.clientLinkedin, page].find((u) => /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(u || '')) || '' };
   }
   const WHY = { 400: 'Not enough details to search', 401: 'Key not accepted', 402: 'Out of credits', 403: 'Not included in your plan, or key not accepted', 404: 'No match', 422: 'Not enough details to search', 429: 'Limit reached, try later' };
   async function one1(id, fn, keys, w) {
@@ -122,5 +122,12 @@ const Enrich = (() => {
     for (const r of results) for (const f of [...PERSON, ...COMPANY]) if (r.found[f] && !data[f]) { data[f] = r.found[f]; from[f] = label(r.id); }
     return { data, from, tried: results.map((r) => ({ name: label(r.id), fields: Object.keys(r.found).length, note: r.note, left: r.left ?? null, cached: !!r.cached })) };
   }
-  return { settings, save, status, check, run, keyName, test: { identity, anyShape, SERVICES } };
+  // Hunter lists the people it knows at a company. Decision makers from your ICP come first.
+  async function people(website, positions) {
+    const k = Core.listOf((await Core.keys())[keyName('hunter')]), domain = Core.hostOf(website || '.'); if (!k.length) throw new Error('Finding more people needs a Hunter key. Add one under Settings, Enrichment.'); if (!domain) throw new Error('The company website isn’t known, so people can’t be looked up.');
+    let r; for (const key of k) { r = await ask('https://api.hunter.io/v2/domain-search', { 'X-API-KEY': key }, { domain, type: 'personal', limit: 10 }); Core.count('hunter', r.ok, 0); if (![401, 402, 403, 429].includes(r.status)) break; } if (!r.ok) throw new Error('Hunter: ' + (WHY[r.status] || 'Error ' + r.status));
+    const want = positions.join(' ').toLowerCase(), rank = (x) => (/exec/.test(x.seniority) ? 2 : /senior/.test(x.seniority) ? 1 : 0) + (x.position && x.position.toLowerCase().split(/\W+/).some((w) => w.length > 3 && want.includes(w)) ? 2 : 0);
+    return ((await r.json()).data?.emails || []).filter((x) => x.first_name && x.last_name).sort((a, b) => rank(b) - rank(a)).map((x) => ({ name: `${x.first_name} ${x.last_name}`, title: x.position_raw || x.position || '', email: x.value || '', phone: x.phone_number || '', linkedin: /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(x.linkedin) ? x.linkedin : '', source: 'https://hunter.io', by: 'Hunter' }));
+  }
+  return { people, settings, save, status, check, run, keyName, test: { identity, anyShape, SERVICES } };
 })();

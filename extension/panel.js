@@ -18,8 +18,8 @@ async function gate() {
 }
 // The company profile and ICP are kept ready by themselves, and renewed every two months. Your own edits stay.
 async function prepareCompany() {
-  if (ws.ready && Date.now() - (ws.builtAt || ws.rev) < 60 * 864e5) return;
-  await navigator.locks.request('build', { ifAvailable: true }, async (lock) => { if (!lock) return; try { await stream('/workspace/build', {}, () => {}); } catch { /* tried again next time */ } });
+  if (ws.ready && ws.v === 5 && Date.now() - (ws.builtAt || ws.rev) < 60 * 864e5) return; // version 5 researches far deeper, so earlier profiles are renewed once
+  await navigator.locks.request('build', { ifAvailable: true }, async (lock) => { if (!lock) return; try { await stream('/workspace/build', {}, (e) => { if (e.stage === 'done') ws = e.workspace; }); } catch { /* tried again next time */ } });
 }
 
 // ---------- the open page ----------
@@ -60,7 +60,9 @@ function idle(kind, can) {
   const text = { robot: ['This looks automated', 'SarvāLens skips notifications and newsletters to save your AI limit.'], email: can ? ['Ready for this email', 'Auto is off, so press the button when you want it looked at.'] : ['Open an email', 'Pick a message and its details appear here.'], linkedin: ['Ready for this profile', 'Auto is off, so press the button when you want it looked at.'], website: can ? ['Ready for this website', 'Auto is off, so press the button when you want it looked at.'] : ['Not a lead by itself', 'Search pages, banks, apps and social sites are left alone. You can still look at this page.'] }[kind] || ['See the whole lead', 'Open an email, a LinkedIn profile or a company website.'];
   $('welcome').replaceChildren(lens(null), el('h1', {}, text[0]), el('p', {}, text[1]), kind && (can || kind === 'website') ? el('button', { className: 'primary', onclick: () => analyse({ again: false }) }, icon('search', 17), 'Look at this page') : ''); $('welcome').querySelector('.lens').classList.remove('wait');
 }
-function open(d, p) { run++; current = { ...d, cached: true }; page = p || { kind: d.kind, url: d.url, title: d.title }; $('title').textContent = d.title || d.url || d.companyName; $('welcome').hidden = true; $('result').hidden = false; doing(''); notice(''); showMode(d.mode); draw(current, false); }
+function open(d, p) { run++; current = { ...d, cached: true }; page = p || { kind: d.kind, url: d.url, title: d.title }; $('title').textContent = d.title || d.url || d.companyName; $('welcome').hidden = true; $('result').hidden = false; doing(''); notice(''); kept = false; showMode(d.mode); draw(current, false); if (d.stale && Core) refit(current); }
+// Your ICP has changed since this lead was looked at, so it is judged again. Nothing is researched twice.
+async function refit(d) { doing('Your ICP has changed. Scoring again', 60); try { const n = await api('/rerate', d); if (current === d) { current = { ...n, cached: true }; draw(current, false); } } catch { /* the earlier result stays */ } if (drawn?.[0] === current) doing(''); }
 
 async function fetchFiles(files) {
   const got = await Promise.all((files || []).map(async (f) => {
@@ -78,16 +80,16 @@ async function analyse({ quiet, fresh } = {}) {
   try {
     if (!quiet) { const tab = await activeTab(); page = await readPage(tab); here = page.kind === 'email' ? 'mail:' + page.sender_email + page.text : page.kind === 'linkedin' ? 'in:' + page.url : 'site:' + Core.hostOf(page.url); }
     const p = page; $('title').textContent = p.title || p.url; $('welcome').hidden = true; $('result').hidden = false; doing('Reading', 8);
-    current = null; const at = Date.now(); let d = { kind: p.kind, clientName: p.sender_name, companyName: p.kind === 'website' ? Core.hostOf(p.url) : '', at }; draw(d, true);
+    current = null; kept = false; const at = Date.now(); let d = { kind: p.kind, clientName: p.sender_name, companyName: p.kind === 'website' ? Core.hostOf(p.url) : '', at }; draw(d, true);
     const attachments = await fetchFiles(p.files); if (id !== run) return;
     if (p.files?.length > attachments.length) notice('Some attachments couldn’t be read, so the result uses the rest of the email.', true);
     const { files, ...send } = p;
     await stream('/analyze', { ...send, attachments, mode, fresh: fresh === true }, (e) => {
       if (id !== run) return; // you moved on; the result is still finished and kept
       if (e.stage === 'error') throw new Error(e.data.message);
-      if (e.stage === 'local') { const f = e.data.facts, c = f.contacts; Object.assign(d, { mode: e.data.mode, clientName: f.name, designation: f.designation, companyName: f.company || d.companyName, clientEmail: f.email, senderEmail: f.email, mobile: c.mobiles[0], telephone: c.landlines[0] }); showMode(e.data.mode); doing(p.kind === 'email' ? 'Finding what they need' : 'Working out who they are', 34); }
-      if (e.stage === 'lead') { Object.assign(d, e.data); doing('Researching ' + (d.companyName || 'the company'), 68); }
-      if (e.stage === 'company') { d.companyProfile = e.data; doing('Scoring the fit', 92); }
+      if (e.stage === 'local') { const f = e.data.facts, c = f.contacts; Object.assign(d, { mode: e.data.mode, clientName: f.name, designation: f.designation, companyName: f.company || d.companyName, clientEmail: f.email, senderEmail: f.email, mobile: c.mobiles[0], telephone: c.landlines[0] }); showMode(e.data.mode); doing(p.kind === 'email' ? 'Finding what they need' : p.kind === 'website' ? 'Reading their website and looking them up' : 'Working out who they are', 34); }
+      if (e.stage === 'lead') { Object.assign(d, e.data); doing('Researching ' + (d.companyName || 'the company'), 58); }
+      if (e.stage === 'company') { d.companyProfile = e.data; doing(d.mode === 'outbound' ? 'Finding what you could offer' : 'Scoring the fit', 84); }
       if (e.stage === 'final') { current = d = { ...e.data, at: e.data.cached ? e.data.at : at, ms: e.ms }; if (d.skippedFiles) notice('Images and PDFs were skipped. To read them, add a Gemini key in Settings.', true); }
       draw(d, e.stage !== 'final');
     });
@@ -96,7 +98,8 @@ async function analyse({ quiet, fresh } = {}) {
     if (current.promotional !== 'YES' && !current.enrichment && (await api('/enrich/settings')).auto) await enrich(true);
   } catch (e) { if (id === run) { doing(''); if (!current) { idle(page?.kind, true); if (quiet && page?.kind === 'website') { $('welcome').querySelector('p').textContent = e.message; return; } } notice(e.message); } }
 }
-function draw(d, loading) { drawn = [d, loading]; $('result').replaceChildren(...drawResult(d, ui, { loading, onAction: act })); }
+let kept = false; // is this lead in your saved leads?
+function draw(d, loading) { drawn = [d, loading]; $('result').replaceChildren(...drawResult(d, ui, { loading, onAction: act, onPersona: reach, onPeople: morePeople, positions: ws?.icp?.positions, saved: kept }).filter(Boolean)); if (!loading) api('/leads/has', d).then((x) => { if (x !== kept && drawn[0] === d) { kept = x; draw(d, false); } }); }
 function showMode(found) {
   $('mode').hidden = !page; $('mode').replaceChildren(...[['auto', found && mode === 'auto' ? `Detected: ${found}` : 'Detect'], ['inbound', 'Inbound'], ['outbound', 'Outbound']].map(([id, name]) => el('button', { role: 'radio', 'aria-checked': String(mode === id), onclick: async () => { if (mode === id || !page) return; mode = id; showMode(); const hit = await api('/known', { ...page, mode }); if (hit) { open(hit, page); mode = id; showMode(hit.mode); } else analyse({ quiet: true }); } }, name)));
 }
@@ -114,9 +117,11 @@ async function act(b, node) {
     return chrome.tabs.create({ url: `https://wa.me/${/^\+/.test(current.mobile) ? current.mobile.replace(/\D/g, '') : '91' + current.mobile}?text=${encodeURIComponent(text)}` });
   }
   if (b.id === 'save') {
-    node.disabled = true;
-    try { const r = await api('/leads/save', current); node.classList.add('done'); word(node, 'check', 'Saved'); toast((r.updated ? 'Lead updated' : 'Lead saved') + { off: '', saved: ' and sent to your Sheet', failed: ' here, but the Sheet didn’t accept it' }[r.sheet]); }
-    catch (x) { notice(x.message); node.disabled = false; }
+    const lead = current; node.disabled = true;
+    try {
+      const r = await api('/leads/save', lead); kept = true; draw(lead, false); toast(r.updated ? 'Lead updated in Saved' : 'Lead saved. See it under Saved');
+      if (r.sheet) r.sheet.then((x) => toast(x === 'saved' ? 'Also sent to your Sheet' : 'Saved here, but the Sheet didn’t accept it'));
+    } catch (x) { node.disabled = false; toast(x.message); }
     return;
   }
   if (b.kind === 'copy') return copy(fill(b.value || ''));
@@ -136,6 +141,21 @@ async function enrich(quiet, node) {
     if (lead !== current) return;
     draw(lead, false); const found = Object.keys(g).length; toast(found ? `${found} details added` : 'No match found');
   } catch (x) { if (!quiet) notice(x.message, true); if (node) { node.disabled = false; word(node, 'enrich', 'Enrich'); } }
+}
+// Looks up one person's email and phone in your contact services.
+async function reach(x, node) {
+  const lead = current; await allowSites(); node.disabled = true; node.lastChild.textContent = 'Looking';
+  try {
+    const e = await api('/enrich', { clientName: x.name, clientEmail: x.email, mobile: x.phone, linkedin: x.linkedin, companyName: lead.companyName, companyProfile: { website: lead.companyProfile?.website } }), g = e.data;
+    x.email ||= g.email || ''; x.phone ||= g.phone || ''; x.title ||= g.title || ''; if (!x.linkedin && /linkedin\.com\/in\//.test(g.linkedin || '')) x.linkedin = g.linkedin;
+    if (x.main) { lead.clientEmail ||= x.email; lead.mobile ||= x.phone.replace(/[^\d+]/g, '').replace(/^\+?91(?=[6-9]\d{9}$)/, ''); }
+    const { cached, ms, ...keep } = lead; api('/remember', keep); if (lead === current) draw(lead, false); toast(g.email || g.phone ? 'Contact details added' : 'No contact details found');
+  } catch (err) { toast(err.message); node.disabled = false; node.lastChild.textContent = 'Find email and phone'; }
+}
+async function morePeople(node) {
+  const lead = current; await allowSites(); node.disabled = true; node.lastChild.textContent = 'Looking';
+  try { const more = await api('/people', lead); (lead.personas ||= []).push(...more); const { cached, ms, ...keep } = lead; api('/remember', keep); if (lead === current) draw(lead, false); toast(more.length ? `${more.length} more ${more.length === 1 ? 'person' : 'people'} found` : 'Nobody new found'); }
+  catch (err) { toast(err.message); node.disabled = false; node.lastChild.textContent = 'Find more people'; }
 }
 async function write(instruction) {
   const box = $('draft') || $('result').appendChild(el('div', { id: 'draft' }));
