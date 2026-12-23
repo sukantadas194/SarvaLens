@@ -6,7 +6,17 @@ const Core = (() => {
   let line = Promise.resolve();
   const inOrder = (fn) => navigator.locks ? navigator.locks.request('sarvalens', fn) : (line = line.then(fn, fn)); // read-then-write steps never overlap, even across the panel and settings
 
-  const KEY_NAMES = ['GROQ_API_KEY', 'GEMINI_API_KEYS', 'COHERE_API_KEY', 'TAVILY_API_KEY', 'SERPER_API_KEY', 'APOLLO_API_KEY', 'LUSHA_API_KEY', 'SELLING_API_KEY', 'HUNTER_API_KEY', 'PDL_API_KEY', 'PROSPEO_API_KEY', 'ROCKETREACH_API_KEY', 'CONTACTOUT_API_KEY'];
+  // Every AI service you can use. Any one is enough; with several, the next one steps in when one is busy.
+  const AI = [
+    { name: 'Groq', key: 'GROQ_API_KEY', url: 'https://console.groq.com/keys', what: 'Fast, with web research included', how: 'Sign in with Google, press Create API Key, then copy the key.' },
+    { name: 'Gemini', key: 'GEMINI_API_KEYS', url: 'https://aistudio.google.com/apikey', what: 'Also reads images and PDFs', how: 'Sign in with Google, press Create API key, then copy the key. On the free plan, Google may use your text to improve its products.' },
+    { name: 'Mistral', key: 'MISTRAL_API_KEY', url: 'https://console.mistral.ai/api-keys', what: 'AI answers', how: 'Sign in, create a key, then copy it. On the free plan, Mistral may train on your text unless you turn that off in its privacy settings.' },
+    { name: 'Cohere', key: 'COHERE_API_KEY', url: 'https://dashboard.cohere.com/api-keys', what: 'AI answers', how: 'Sign in, then copy your trial key.' },
+    { name: 'Hugging Face', key: 'HF_TOKEN', url: 'https://huggingface.co/settings/tokens', what: 'AI answers', how: 'Create a token, tick “Make calls to Inference Providers”, then copy it.' },
+    { name: 'Cloudflare', key: 'CLOUDFLARE_API_TOKEN', url: 'https://dash.cloudflare.com/?to=/:account/ai/workers-ai', what: 'AI answers', how: 'Choose Use REST API. Paste both the Account ID and the token here, with a space between them.' },
+  ];
+  const hasAi = (k) => AI.some((a) => k[a.key]);
+  const KEY_NAMES = [...AI.map((a) => a.key), 'CLOUDFLARE_ACCOUNT_ID', 'TAVILY_API_KEY', 'SERPER_API_KEY', 'APOLLO_API_KEY', 'LUSHA_API_KEY', 'SELLING_API_KEY', 'HUNTER_API_KEY', 'PDL_API_KEY', 'PROSPEO_API_KEY', 'ROCKETREACH_API_KEY', 'CONTACTOUT_API_KEY'];
   const keys = () => get('keys', {});
   const geminiKeys = (k) => (k.GEMINI_API_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean);
   const saveKeys = (found) => inOrder(async () => {
@@ -15,7 +25,8 @@ const Core = (() => {
     await set('keys', k); paused.clear();
   });
   // Understands a pasted key, several keys, or a whole .env file.
-  function readKeys(text) {
+  // A key without a known look belongs to the service chosen on screen.
+  function readKeys(text, chosen) {
     const out = {};
     for (const raw of String(text).split(/\r?\n/)) {
       const m = raw.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*?)\s*$/);
@@ -24,6 +35,9 @@ const Core = (() => {
         if (/^gsk_\w{8,}/.test(t)) out.GROQ_API_KEY = t;
         else if (/^(AIza|AQ\.)[\w.-]{8,}/.test(t)) out.GEMINI_API_KEYS = [out.GEMINI_API_KEYS, t].filter(Boolean).join(',');
         else if (/^tvly-[\w-]{6,}/.test(t)) out.TAVILY_API_KEY = t;
+        else if (/^hf_\w{8,}/.test(t)) out.HF_TOKEN = t;
+        else if (chosen === 'CLOUDFLARE_API_TOKEN' && /^[0-9a-f]{32}$/.test(t)) out.CLOUDFLARE_ACCOUNT_ID = t;
+        else if (KEY_NAMES.includes(chosen) && !/^(GROQ|GEMINI|TAVILY|HF)_/.test(chosen) && /^[\w.-]{12,}$/.test(t)) out[chosen] = t;
       }
     }
     return out;
@@ -149,6 +163,8 @@ const Core = (() => {
   const ask1 = {
     groq: (model, key) => async (prompt, json) => [await post('https://api.groq.com/openai/v1/chat/completions', { model, messages: [{ role: 'user', content: prompt }], temperature: .1, max_completion_tokens: 2500, ...(model.includes('gpt-oss') ? { reasoning_effort: 'low' } : {}), ...(json ? { response_format: { type: 'json_object' } } : {}) }, { Authorization: 'Bearer ' + key }, 30000), (d) => d.choices[0].message.content],
     gemini: (model, key) => async (prompt, json, files) => [await post(`https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`, { contents: [{ parts: [{ text: prompt }, ...files.map((f) => ({ inlineData: { mimeType: f.mime, data: f.data } }))] }], generationConfig: { temperature: .1, maxOutputTokens: 6000, ...(json ? { responseMimeType: 'application/json' } : {}) } }, { 'x-goog-api-key': key }, 40000), (d) => d.candidates[0].content.parts.filter((p) => !p.thought).map((p) => p.text || '').join('')],
+    // Services that all speak the same language as OpenAI.
+    open: (url, model, key, more = {}) => async (prompt, json) => [await post(url, { model, messages: [{ role: 'user', content: prompt }], temperature: .1, max_tokens: 4000, ...more, ...(json && url.includes('mistral') ? { response_format: { type: 'json_object' } } : {}) }, { Authorization: 'Bearer ' + key }, 40000), (d) => { const t = d.choices[0].message.content; return Array.isArray(t) ? t.map((x) => x.text || '').join('') : t; }],
     cohere: (model, key) => async (prompt, json) => [await post('https://api.cohere.com/v2/chat', { model, messages: [{ role: 'user', content: prompt }], temperature: .1, ...(json ? { response_format: { type: 'json_object' } } : {}) }, { Authorization: 'Bearer ' + key }, 40000), (d) => d.message.content.map((c) => c.text || '').join('')],
   };
   function routes(k, prefer, files, big) {
@@ -156,6 +172,9 @@ const Core = (() => {
     if (k.GROQ_API_KEY && !files) for (const m of ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'].sort((a, b) => (b === prefer) - (a === prefer))) out.push([m, 'groq:' + m, ask1.groq(m, k.GROQ_API_KEY)]);
     for (const m of ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']) geminiKeys(k).forEach((key, i) => out.push([m, `gemini${i + 1}:${m}`, ask1.gemini(m, key)]));
     if (k.COHERE_API_KEY && !files) out.push(['command-a-03-2025', 'cohere', ask1.cohere('command-a-03-2025', k.COHERE_API_KEY)]);
+    if (k.MISTRAL_API_KEY && !files) out.push(['mistral-small-latest', 'mistral', ask1.open('https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest', k.MISTRAL_API_KEY)]);
+    if (k.HF_TOKEN && !files) out.push(['openai/gpt-oss-120b', 'hf', ask1.open('https://router.huggingface.co/v1/chat/completions', 'openai/gpt-oss-120b', k.HF_TOKEN, { reasoning_effort: 'low' })]);
+    if (k.CLOUDFLARE_API_TOKEN && k.CLOUDFLARE_ACCOUNT_ID && !files) out.push(['@cf/openai/gpt-oss-120b', 'cloudflare', ask1.open(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(k.CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`, '@cf/openai/gpt-oss-120b', k.CLOUDFLARE_API_TOKEN)]);
     if (big) out.sort((a, b) => b[1].startsWith('gemini') - a[1].startsWith('gemini')); // most room for long research first
     return out.filter((r) => (paused.get(r[1]) || 0) < Date.now() && (paused.get(r[1].split(':')[0]) || 0) < Date.now());
   }
@@ -180,7 +199,7 @@ const Core = (() => {
   // If a model is slow, the next one starts beside it and the first good answer wins.
   async function ask(prompt, { json = true, files = [], prefer, big } = {}) {
     const k = await keys(), left = routes(k, prefer, files.length > 0, big), errors = [];
-    if (!left.length) throw new AIError(k.GROQ_API_KEY || k.GEMINI_API_KEYS || k.COHERE_API_KEY ? 'Your AI service isn’t answering right now. Check it under Settings, Usage and health, or try again in a minute.' : 'Add a free AI key under Settings, Usage and health.');
+    if (!left.length) throw new AIError(hasAi(k) ? 'Your AI service isn’t answering right now. Check it under Settings, Usage and health, or try again in a minute.' : 'Add a free AI key under Settings, Usage and health.');
     return new Promise((ok, no) => {
       let running = 0, over = false, timer;
       const next = () => {
@@ -195,7 +214,7 @@ const Core = (() => {
     });
   }
   // Groq's free plan accepts shorter requests, so research is trimmed to fit when it is the only service.
-  const roomy = (k) => !!(k.GEMINI_API_KEYS || k.COHERE_API_KEY);
+  const roomy = (k) => AI.some((a) => a.key !== 'GROQ_API_KEY' && k[a.key]);
   const fill = (t, v) => t.replace(/\{(\w+)\}/g, (all, k) => k in v ? v[k] : all);
 
   // ---------- web research ----------
@@ -505,7 +524,10 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
     ...(geminiKeys(k).length ? geminiKeys(k) : ['']).map((key, i, a) => [`gemini${i + 1}`, a.length > 1 ? `Gemini key ${i + 1}` : 'Gemini', 'AI', key, 'GEMINI_API_KEYS', ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', (x) => ({ 'x-goog-api-key': x })]]),
     ['tavily', 'Tavily', 'Search', k.TAVILY_API_KEY, 'TAVILY_API_KEY', ['https://api.tavily.com/usage', (x) => ({ Authorization: 'Bearer ' + x })]],
     ['serper', 'Serper', 'Search', k.SERPER_API_KEY, 'SERPER_API_KEY', ['https://google.serper.dev/account', (x) => ({ 'X-API-KEY': x })]],
-    ['cohere', 'Cohere', 'AI', k.COHERE_API_KEY, 'COHERE_API_KEY', ['https://api.cohere.com/v1/models?page_size=1', (x) => ({ Authorization: 'Bearer ' + x })]]];
+    ['cohere', 'Cohere', 'AI', k.COHERE_API_KEY, 'COHERE_API_KEY', ['https://api.cohere.com/v1/models?page_size=1', (x) => ({ Authorization: 'Bearer ' + x })]],
+    ['mistral', 'Mistral', 'AI', k.MISTRAL_API_KEY, 'MISTRAL_API_KEY', ['https://api.mistral.ai/v1/models', (x) => ({ Authorization: 'Bearer ' + x })]],
+    ['hf', 'Hugging Face', 'AI', k.HF_TOKEN, 'HF_TOKEN', ['https://huggingface.co/api/whoami-v2', (x) => ({ Authorization: 'Bearer ' + x })]],
+    ['cloudflare', 'Cloudflare', 'AI', k.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN', [`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(k.CLOUDFLARE_ACCOUNT_ID || 'missing')}/ai/models/search?per_page=1`, (x) => ({ Authorization: 'Bearer ' + x })]]];
   const probe = async (url, headers) => { try { return await fetch(url, { headers, credentials: 'omit', signal: AbortSignal.timeout(8000) }); } catch { return null; } };
   async function health(check, only) {
     const k = await keys(), all = services(k);
@@ -515,7 +537,7 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
       checked[id] = { ok: !!r?.ok, quota, why: !r ? 'Could not connect' : r.ok ? '' : [400, 401, 403].includes(r.status) ? 'Key not accepted' : 'Error ' + r.status };
     }));
     const used = await usage(), rows = all.map(([id, name, kind, key, keyName]) => {
-      const c = checked[id], busy = problem[id] && [...paused].some(([p, t]) => p.split(':')[0] === id && t > Date.now()) ? problem[id] : '', left = id === 'groq' ? Object.values(limits) : [];
+      const c = checked[id], busy = problem[id] && [...paused].some(([p, t]) => p.split(':')[0] === id && t > Date.now()) ? problem[id] : '', left = id === 'groq' ? Object.keys(limits).filter((r) => r.startsWith('groq:')).map((r) => limits[r]) : [];
       return { id, name, kind, keyName, why: busy || c?.why || '', state: !key ? 'missing' : busy || (c && !c.ok) ? 'problem' : c || used[id]?.month ? 'working' : 'unchecked', quota: left.length ? { used: sum(left.map(([a, b]) => b - a)), limit: sum(left.map((x) => x[1])), unit: 'requests today, all models' } : c?.quota || null, ...none, ...used[id] };
     });
     return { services: rows, sheet: !!(await get('sheet', {})).url, leads: (await get('leads', [])).length, cached: Object.keys(await get('cacheIndex', {})).length, kb: Math.round(await chrome.storage.local.getBytesInUse(null) / 1024), sites: await chrome.permissions.contains({ origins: ['https://*/*'] }) };
@@ -523,11 +545,12 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
 
   const ROUTES = {
     '/keys/read': async ({ text }) => { const found = readKeys(text); if (!Object.keys(found).length) throw new Error('No key found in that. Copy the whole key and paste it again.'); return { names: Object.keys(found) }; },
-    '/keys/paste': async ({ text }) => {
-      const found = readKeys(text), names = Object.keys(found); if (!names.length) throw new Error('No key found in that. Copy the whole key and paste it again.');
+    '/keys/paste': async ({ text, chosen }) => {
+      const found = readKeys(text, chosen), names = Object.keys(found); if (!names.length) throw new Error('No key found in that. Copy the whole key and paste it again.');
+      if (found.CLOUDFLARE_API_TOKEN && !found.CLOUDFLARE_ACCOUNT_ID && !(await keys()).CLOUDFLARE_ACCOUNT_ID && names.length === 1) throw new Error('Cloudflare also needs your Account ID. Paste both, with a space between them.');
       await saveKeys(found); const h = await health(true, names), bad = h.services.filter((s) => names.includes(s.keyName) && s.why === 'Key not accepted').map((s) => s.keyName);
-      if (bad.length === names.length && names.length === 1) { await saveKeys({ [names[0]]: '' }); throw new Error('That key wasn’t accepted. Copy the whole key and paste it again.'); }
-      return { ...h, saved: names.length };
+      if (bad.length && bad.length === names.filter((n) => n !== 'CLOUDFLARE_ACCOUNT_ID').length) { await saveKeys(Object.fromEntries(names.map((n) => [n, '']))); throw new Error('That key wasn’t accepted. Copy the whole key and paste it again.'); }
+      return { ...h, saved: names.filter((n) => n !== 'CLOUDFLARE_ACCOUNT_ID').length };
     },
     '/keys/save': async ({ service, name, key = '' }) => {
       const sid = service && (await Enrich.settings()).order.includes(service) ? service : null;
@@ -535,7 +558,7 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
       if (!KEY_NAMES.includes(name)) throw new Error('Unknown service.');
       await saveKeys({ [name]: key }); return health(true, [name]);
     },
-    '/usage': (b) => health(b?.check), '/workspace': async () => { const k = await keys(); return { workspace: await current(), hasKey: !!(k.GROQ_API_KEY || k.GEMINI_API_KEYS || k.COHERE_API_KEY) }; },
+    '/usage': (b) => health(b?.check), '/workspace': async () => { const k = await keys(); return { workspace: await current(), hasKey: hasAi(k) }; },
     '/workspace/signin': async (b) => ({ workspace: await signIn(b) }), '/workspace/signout': async () => { await set('activeWs', ''); return {}; }, '/workspace/save': saveWorkspace,
     '/reply': reply, '/leads/save': saveLead, '/leads/list': async () => ({ leads: await get('leads', []) }), '/leads/csv': leadsCsv,
     '/leads/delete': ({ id }) => inOrder(async () => { await set('leads', (await get('leads', [])).filter((r) => ident(r) !== id)); return {}; }),
@@ -543,7 +566,7 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
     '/backup': backup, '/restore': ({ text }) => restore(text), '/sheet': async (b) => { if (b && 'url' in b) { if (b.url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(b.url)) throw new Error('Paste the web app address that ends with /exec.'); await set('sheet', { url: b.url, secret: b.secret || (await get('sheet', {})).secret || '' }); } const s = await get('sheet', {}); return { url: s.url || '', hasSecret: !!s.secret }; },
     '/erase': async () => { await chrome.storage.local.clear(); return {}; },
   };
-  return { ROUTES, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, domainOf, hostOf, uniq, ident,
+  return { AI, ROUTES, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, domainOf, hostOf, uniq, ident,
     test: { gstinOk, latestMessage, forwardedSender, signature, contacts, supported, fullDate, score, prepare, readKeys, readCsv, attachment, htmlText, RUBRIC, paused, ask, cleanCompany, cleanIcp } };
 })();
 

@@ -115,12 +115,12 @@ const views = {
 
   async usage() {
     const box = el('div', {}); let busy = false;
-    const GET = { GROQ_API_KEY: 'https://console.groq.com/keys', GEMINI_API_KEYS: 'https://aistudio.google.com/apikey', TAVILY_API_KEY: 'https://app.tavily.com', SERPER_API_KEY: 'https://serper.dev/api-keys', COHERE_API_KEY: 'https://dashboard.cohere.com/api-keys' };
-    const WHAT = { GROQ_API_KEY: 'AI answers', GEMINI_API_KEYS: 'Backup AI, reads images and PDFs', TAVILY_API_KEY: 'Better web research', SERPER_API_KEY: 'Backup web research', COHERE_API_KEY: 'Backup AI' };
-    const paste = pasteBox({ placeholder: 'Paste a key, or everything in your .env file', 'aria-label': 'Keys to add' }), which = el('select', { 'aria-label': 'Service', hidden: true }, Object.entries({ SERPER_API_KEY: 'Serper', COHERE_API_KEY: 'Cohere' }).map(([v, t]) => el('option', { value: v }, t))), add = el('button', { className: 'primary', type: 'submit' }, 'Add');
-    // Groq, Gemini and Tavily keys are recognised by how they look. For the others you choose the service.
+    const GET = { TAVILY_API_KEY: 'https://app.tavily.com', SERPER_API_KEY: 'https://serper.dev/api-keys', ...Object.fromEntries(Core.AI.map((a) => [a.key, a.url])) };
+    const WHAT = { TAVILY_API_KEY: 'Better web research', SERPER_API_KEY: 'Backup web research', ...Object.fromEntries(Core.AI.map((a) => [a.key, a.what])) };
+    const paste = pasteBox({ placeholder: 'Paste a key, or everything in your .env file', 'aria-label': 'Keys to add' }), which = el('select', { 'aria-label': 'Service', hidden: true }, [['MISTRAL_API_KEY', 'Mistral'], ['COHERE_API_KEY', 'Cohere'], ['CLOUDFLARE_API_TOKEN', 'Cloudflare'], ['SERPER_API_KEY', 'Serper']].map(([v, t]) => el('option', { value: v }, t))), add = el('button', { className: 'primary', type: 'submit' }, 'Add');
+    // Groq, Gemini, Hugging Face and Tavily keys are recognised by how they look. For the others you choose the service.
     paste.oninput = async () => { which.hidden = !paste.value.trim() || await api('/keys/read', { text: paste.value }).then(() => true, () => false); };
-    const addKeys = el('form', { className: 'panel', onsubmit: async (e) => { e.preventDefault(); if (!paste.value.trim()) return; add.disabled = true; try { await allowSites(); const r = await (which.hidden ? api('/keys/paste', { text: paste.value }) : api('/keys/save', { name: which.value, key: paste.value })); paste.value = ''; which.hidden = true; toast(r.saved > 1 ? r.saved + ' keys added' : 'Key added'); paint(r); } catch (x) { toast(x.message); } add.disabled = false; } }, el('h2', {}, 'Add keys'), el('div', { className: 'keyform' }, paste, which, add));
+    const addKeys = el('form', { className: 'panel', onsubmit: async (e) => { e.preventDefault(); if (!paste.value.trim()) return; add.disabled = true; try { await allowSites(); const r = await api('/keys/paste', { text: paste.value, chosen: which.hidden ? '' : which.value }); paste.value = ''; which.hidden = true; toast(r.saved > 1 ? r.saved + ' keys added' : 'Key added'); paint(r); } catch (x) { toast(x.message); } add.disabled = false; } }, el('h2', {}, 'Add keys'), el('div', { className: 'keyform' }, paste, which, add));
     const paint = (d) => {
       const bad = d.services.filter((s) => s.state === 'problem').length, ai = d.services.some((s) => s.kind === 'AI' && s.state !== 'missing');
       const left = (q) => { if (!q) return el('span', { className: 'dim' }, 'Not reported'); if (q.left !== undefined) return `${Number(q.left).toLocaleString('en-IN')} ${q.unit}`; const i = el('i'); i.style.setProperty('--v', Math.min(100, 100 * q.used / q.limit) + '%'); return el('div', { className: 'left' }, `${q.used.toLocaleString('en-IN')} of ${q.limit.toLocaleString('en-IN')}`, i, el('span', { className: 'dim' }, q.unit)); };
@@ -133,7 +133,7 @@ const views = {
     };
     const check = el('button', { className: 'primary', onclick: async () => { if (busy) return; busy = true; check.textContent = 'Checking'; try { paint(await api('/usage', { check: true })); } catch (e) { toast(e.message); } busy = false; check.textContent = 'Check all keys'; } }, 'Check all keys');
     paint(await api('/usage')); check.click();
-    return [el('div', { className: 'top' }, el('div', {}, el('h1', { className: 't' }, 'Usage and health'), el('p', { className: 'lead' }, 'Groq is enough to start. Add the others for better research and as backups. Keys are kept in this browser only and never shown again.')), check), box];
+    return [el('div', { className: 'top' }, el('div', {}, el('h1', { className: 't' }, 'Usage and health'), el('p', { className: 'lead' }, 'Use any AI service you like, or several. When one is busy, the next one steps in. Keys are kept in this browser only and never shown again.')), check), box];
   },
 
   company() {

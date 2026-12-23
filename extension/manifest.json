@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "SarvāLens",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "description": "Turns any email, LinkedIn profile or company website into a researched, scored sales lead.",
   "minimum_chrome_version": "120",
   "icons": {
@@ -43,6 +43,11 @@
     "https://api.groq.com/*",
     "https://generativelanguage.googleapis.com/*",
     "https://api.tavily.com/*",
+    "https://api.mistral.ai/*",
+    "https://api.cohere.com/*",
+    "https://router.huggingface.co/*",
+    "https://huggingface.co/*",
+    "https://api.cloudflare.com/*",
     "https://mail.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://outlook.live.com/*",

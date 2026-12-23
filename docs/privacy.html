@@ -35,12 +35,12 @@ main { max-width: 74ch; } main h1 { font-size: 40px; margin: 48px 0 8px; max-wid
 <p>It reads the page you are on only when you press Analyse. If you allow it to read websites, it also opens public company websites to research a company. It opens them without your sign-ins. Your Chrome email address is used only to fill in the sign-in box for you.</p>
 <h2>What is sent, and to whom</h2>
 <ul>
-<li>The AI services you added a key for (Groq, Google Gemini or Cohere) receive the text of the page you analyse, your company profile and research notes, and your name, job title and phone number when you ask for a draft message. Gemini also receives images and PDFs attached to the email.</li>
+<li>The AI services you added a key for (Groq, Google Gemini, Mistral, Cohere, Hugging Face or Cloudflare) receive the text of the page you analyse, your company profile and research notes, and your name, job title and phone number when you ask for a draft message. Gemini also receives images and PDFs attached to the email.</li>
 <li>The search services you added a key for (Tavily or Serper), or your AI service’s own web search, receive company names, website domains and search words.</li>
 <li>Enrichment services receive a person’s name, email, LinkedIn address and company. This happens only for services you added a key for, when you press Enrich contact or turn on automatic enrichment.</li>
 <li>If you connect a Google Sheet, the leads you save are also sent to your own sheet.</li>
 </ul>
-<p>Each service handles this data under its own terms and your own account. Google may use text sent on Gemini’s free plan to improve its products.</p>
+<p>Each service handles this data under its own terms and your own account. Google may use text sent on Gemini’s free plan to improve its products, and Mistral may train on free-plan text unless you opt out. Hugging Face passes requests on to the company that runs the model.</p>
 <p>Data is never sold, never used for advertising or credit decisions, and never used for anything except the features described here. SarvāLens’s use of information from Chrome follows the Chrome Web Store User Data Policy, including the Limited Use requirements.</p>
 <h2>Deleting your data</h2>
 <p>Open Settings, Your data, then press Erase everything. Removing the extension from Chrome also deletes everything it stored.</p>

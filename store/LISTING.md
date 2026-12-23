@@ -27,7 +27,7 @@ Everything needed to publish SarvāLens on the Chrome Web Store, where people in
 > • Connects to Apollo.io, Lusha, Hunter and other contact services with your own key
 > • Five themes, and sections you can drag into any order
 >
-> You need a free Groq key, which you create during setup. Your keys and leads stay in your browser. Free and open source.
+> You need a key for one AI service: Groq, Gemini, Mistral, Cohere, Hugging Face or Cloudflare. Your keys and leads stay in your browser. Free and open source.
 >
 > SarvāLens isn't affiliated with LinkedIn, Google, Groq or the contact services.
 
@@ -45,5 +45,5 @@ Everything needed to publish SarvāLens on the Chrome Web Store, where people in
 | storage, unlimitedStorage | Keep keys, leads and settings on the user's computer |
 | identity, identity.email | Fill in the user's email address at sign-in |
 | mail.google.com, googleusercontent.com, outlook, linkedin.com | Read the open email, its attachments or the open profile when the user presses Analyse |
-| api.groq.com, generativelanguage.googleapis.com, api.tavily.com | Send requests to the AI and search services with the user's own key |
+| Groq, Gemini, Mistral, Cohere, Hugging Face, Cloudflare and Tavily addresses | Send requests to the AI and search services with the user's own key |
 | All websites (optional, asked during setup) | Read public pages of the company being researched, and reach other services the user adds a key for |

@@ -42,11 +42,11 @@
 
 It takes a few minutes and needs nothing but Chrome 120 or later.
 
-![Download the zip, drop it on the Extensions page, paste a free key](docs/images/install.webp)
+![Download the zip, drop it on the Extensions page, paste your AI key](docs/images/install.webp)
 
-1. [Download SarvaLens.zip](https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip). Don't unzip it.
+1. [Download SarvaLens.zip](https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip). Don't unzip it, and don't use the green **Code** button, which downloads the source code instead.
 2. Type `chrome://extensions` in Chrome's address bar, turn on **Developer mode** at the top right, then drag the zip from your downloads onto the page.
-3. The setup page opens by itself. Get a [free Groq key](https://console.groq.com/keys), paste it, enter your work email and press **Start**.
+3. The setup page opens by itself. Choose an AI service, paste its key ([Groq](https://console.groq.com/keys) is free and quick to set up), enter your work email and press **Start**.
 
 That's it. Open an email, a LinkedIn profile or a company website, press **Alt+S**, then press **Analyse**.
 
@@ -66,21 +66,24 @@ Download the new zip and drop it on the Extensions page again. Your keys, leads 
 
 ### Keys
 
-Groq is enough to start. The others are optional, and you add them under Settings, **Usage and health**. You can paste a whole `.env` file there too.
+Use any one AI service. With several, the next one steps in when one is busy. Pick the service on the setup page, or add keys later under Settings, **Usage and health**. You can paste a whole `.env` file in either place.
 
-| Key | What it adds | Where to get it |
-|---|---|---|
-| Groq | AI answers and basic web research | [console.groq.com](https://console.groq.com/keys) |
-| Tavily | Better company research | [app.tavily.com](https://app.tavily.com) |
-| Gemini | Reads images and PDFs, and is a backup AI | [aistudio.google.com](https://aistudio.google.com/apikey) |
+| AI service | Good to know |
+|---|---|
+| [Groq](https://console.groq.com/keys) (recommended) | Fast, and includes web research |
+| [Gemini](https://aistudio.google.com/apikey) | Also reads images and PDFs, and includes web research where Google offers it |
+| [Mistral](https://console.mistral.ai/api-keys) | Add a search key for research beyond company websites |
+| [Cohere](https://dashboard.cohere.com/api-keys) | Same as above |
+| [Hugging Face](https://huggingface.co/settings/tokens) | Same as above. The token needs permission to call Inference Providers |
+| [Cloudflare](https://developers.cloudflare.com/workers-ai/) | Same as above. Needs your Account ID and a token |
 
-These three offer free plans, each with its own limits. Serper, Cohere and all enrichment keys are optional.
+A [Tavily](https://app.tavily.com) or [Serper](https://serper.dev/api-keys) key makes company research better with any of them. Each service sets its own free limits. Enrichment keys are optional.
 
 ## Privacy
 
 SarvāLens reads a page only when you press Analyse. The text of that page goes to the AI service whose key you added, search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. Your keys, leads and results stay in your browser. There is no SarvāLens server and no tracking.
 
-Each service has its own terms. [Groq says](https://console.groq.com/docs/your-data) it doesn't keep requests by default. [Google may use](https://ai.google.dev/gemini-api/docs/pricing) text sent on Gemini's free plan to improve its products, so think about that before adding a free Gemini key for customer emails.
+Each service has its own terms. [Groq says](https://console.groq.com/docs/your-data) it doesn't keep requests by default. [Google may use](https://ai.google.dev/gemini-api/docs/pricing) text sent on Gemini's free plan to improve its products, and Mistral may train on free-plan text unless you opt out. Think about that before using them for customer emails.
 
 You are responsible for having a lawful reason to look up and contact people, and for following each service's terms. See the full [privacy policy](https://sukantadas194.github.io/SarvaLens/privacy.html).
 

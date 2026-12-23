@@ -48,6 +48,17 @@ test('recognises pasted keys and whole .env files', async () => {
   same(T.readKeys('tvly-dev-abc123 AIzaSyABCDEFGH1'), { TAVILY_API_KEY: 'tvly-dev-abc123', GEMINI_API_KEYS: 'AIzaSyABCDEFGH1' });
   await assert.rejects(api('/keys/paste', { text: 'hello' }), /No key found/);
 });
+test('works with a key from any one AI service', async () => {
+  const cases = { GEMINI_API_KEYS: 'AIzaSyABCDEFGH1', MISTRAL_API_KEY: 'mistralkey123456', COHERE_API_KEY: 'coherekey1234567', HF_TOKEN: 'hf_abcdefgh12', CLOUDFLARE_API_TOKEN: '0123456789abcdef0123456789abcdef cftoken-12345678', GROQ_API_KEY: 'gsk_abcdefgh123' };
+  same(Object.keys(cases).sort(), plain(Core.AI.map((a) => a.key).sort()));
+  for (const [chosen, text] of Object.entries(cases)) {
+    store.keys = {}; answer = () => ({ data: {} }); await api('/keys/paste', { text, chosen }); assert((await api('/workspace')).hasKey, chosen);
+    const out = '{"ok":1}'; calls = []; answer = () => ({ data: { choices: [{ message: { content: out } }], candidates: [{ content: { parts: [{ text: out }] } }], message: { content: [{ text: out }] } } });
+    same((await T.ask('hi'))[0], { ok: 1 }); assert.equal(calls.length, 1); if (chosen.startsWith('CLOUD')) assert.match(calls[0].url, /accounts\/0123456789abcdef0123456789abcdef\/ai\/v1/);
+  }
+  store.keys = {}; await assert.rejects(api('/keys/paste', { text: 'cftoken-12345678', chosen: 'CLOUDFLARE_API_TOKEN' }), /Account ID/);
+  answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: cases.CLOUDFLARE_API_TOKEN, chosen: 'CLOUDFLARE_API_TOKEN' }), /wasn’t accepted/); same(store.keys, {});
+});
 test('refuses a wrong key and never shows a saved one', async () => {
   answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: 'gsk_wrongwrong1' }), /wasn’t accepted/); assert.equal(store.keys.GROQ_API_KEY, undefined);
   answer = () => ({ data: {} }); const out = JSON.stringify(await api('/keys/paste', { text: 'gsk_secretsecret' })); assert(!out.includes('secret')); assert.equal(store.keys.GROQ_API_KEY, 'gsk_secretsecret');

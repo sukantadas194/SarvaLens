@@ -158,10 +158,14 @@ const pasteBox = (props) => el('textarea', { className: 'secret', rows: 1, spell
 async function signInForm(box, onDone) {
   const [{ hasKey }, me] = await Promise.all([api('/workspace'), chrome.identity.getProfileUserInfo({ accountStatus: 'ANY' }).catch(() => ({}))]);
   const f = (id, label, i) => { i.id = 'si-' + id; return [i, el('label', { className: 'field' }, el('span', {}, label), i)]; };
-  const [key, keyF] = f('key', 'Paste your key', pasteBox({ placeholder: 'gsk_…' }));
+  const [key, keyF] = f('key', 'Paste your key', pasteBox({}));
   const [mail, mailF] = f('mail', 'Work email', el('input', { type: 'email', value: me.email || '', autocomplete: 'email', required: true }));
   const [name, nameF] = f('name', 'Your name, to sign messages', el('input', { autocomplete: 'name' }));
   const [site, siteF] = f('site', 'Company website', el('input', { placeholder: 'yourcompany.com' }));
+  // Any AI service will do. Known keys are recognised by how they look, whatever is chosen here.
+  const pick = el('select', { onchange: () => choose() }), how = el('p', {}), get = el('a', { className: 'primary', target: '_blank', rel: 'noreferrer' }), [, pickF] = f('ai', 'AI service', pick);
+  pick.append(...Core.AI.map((a, i) => el('option', { value: a.key }, a.name + (i ? '' : ' (recommended)'))));
+  const choose = () => { const a = Core.AI.find((x) => x.key === pick.value); how.textContent = a.how; get.href = a.url; get.textContent = `Get a ${a.name} key`; key.placeholder = 'Paste one key, or several'; }; choose();
   const free = () => { siteF.hidden = !/@(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|me|proton|protonmail|zoho|rediffmail|aol)\./i.test(mail.value); };
   mail.oninput = free; free();
   const msg = el('p', { className: 'notice', role: 'alert', hidden: true }), go = el('button', { className: 'primary', type: 'submit' }, 'Start');
@@ -170,8 +174,8 @@ async function signInForm(box, onDone) {
     const allowed = allowSites(); msg.hidden = true; go.disabled = true; box.firstChild.ariaBusy = 'true'; go.textContent = 'Checking';
     try {
       await allowed;
-      if (key.value.trim()) { await api('/keys/paste', { text: key.value }); hasKeyNow = true; }
-      if (!hasKeyNow) throw new Error('Paste your free key first.');
+      if (key.value.trim()) { await api('/keys/paste', { text: key.value, chosen: pick.value }); hasKeyNow = (await api('/workspace')).hasKey; if (!hasKeyNow) throw new Error('That key is saved. Now add a key for one of the AI services in the list.'); }
+      if (!hasKeyNow) throw new Error('Paste your AI key first.');
       const { workspace } = await api('/workspace/signin', { email: mail.value, name: name.value, website: siteF.hidden ? '' : site.value });
       if (workspace.ready) return onDone(workspace);
       box.replaceChildren(await buildProgress('all', false, onDone));
@@ -180,7 +184,7 @@ async function signInForm(box, onDone) {
   let hasKeyNow = hasKey;
   box.replaceChildren(el('form', { className: 'signin', onsubmit: (e) => { e.preventDefault(); run(); } },
     el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, hasKey ? 'Sign in to SarvāLens' : 'Set up SarvāLens'),
-    hasKey ? '' : step('1', 'Get your free key', el('p', {}, 'Open Groq, sign in with Google, press Create API Key, then copy the key.'), el('a', { className: 'primary', href: 'https://console.groq.com/keys', target: '_blank', rel: 'noreferrer' }, 'Get a free key'), keyF),
+    hasKey ? '' : step('1', 'Add your AI key', pickF, how, get, keyF, el('p', { className: 'dim' }, 'One is enough. If you have a .env file, you can paste all of it.')),
     step(hasKey ? '1' : '2', 'Say who you are', el('p', {}, 'SarvāLens finds your company from your email address, then learns what you sell and who buys it.'), mailF, siteF, nameF), msg, go,
     el('p', { className: 'dim' }, 'Chrome will ask if SarvāLens may read websites. That lets it look up company sites. The page you’re on is read only when you press Analyse. If you choose Deny, it still works, with less company detail.')));
 }
