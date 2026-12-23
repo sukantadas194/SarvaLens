@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SarvāLens: see the whole lead</title>
+<meta name="description" content="A free, open source Chrome side panel that researches and scores any email, LinkedIn profile or company website.">
+<meta property="og:title" content="SarvāLens"><meta property="og:description" content="See the whole lead, right beside your inbox."><meta property="og:image" content="https://sukantadas194.github.io/SarvaLens/images/social.jpg">
+<link rel="icon" href="logo.svg">
+<style>
+:root { --ink: #0E2A2B; --mute: #4C6465; --green: #0B7A62; --gold: #F4B24A; color-scheme: light; }
+* { box-sizing: border-box; margin: 0; }
+body { font: 18px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #F4F9F7; }
+.wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
+.top { background: linear-gradient(135deg, #0B2324, #17504C); color: #F3F7F5; padding: 26px 0 0; overflow: hidden; }
+nav { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 21px; } nav a { margin-left: auto; color: inherit; font-size: 17px; font-weight: 500; }
+h1 { font-size: clamp(38px, 6vw, 66px); line-height: 1.08; font-weight: 650; letter-spacing: -.02em; text-wrap: balance; max-width: 13ch; margin-top: clamp(48px, 8vw, 92px); }
+.top p { max-width: 52ch; margin: 22px 0 30px; color: #C4DAD5; font-size: 20px; }
+.go { display: inline-block; background: var(--gold); color: #2B1B00; font-weight: 650; padding: 13px 26px; border-radius: 12px; text-decoration: none; } .go + a { color: #F3F7F5; margin-left: 20px; }
+img { max-width: 100%; height: auto; display: block; } .shot { margin-top: 60px; border-radius: 18px 18px 0 0; }
+section { padding: clamp(56px, 8vw, 96px) 0 0; } h2 { font-size: clamp(27px, 3.6vw, 38px); line-height: 1.18; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
+.pair { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 5vw, 64px); align-items: center; } .pair p { color: var(--mute); margin-top: 12px; } .pair.flip > div { order: 2; } .pair img, .full { border-radius: 16px; }
+ol { margin: 22px 0 0; padding-left: 24px; max-width: 68ch; } li { padding: 6px 0; } a { color: var(--green); } code { font-size: .92em; background: #E2EEEA; padding: 2px 6px; border-radius: 5px; }
+.full { margin-top: 30px; } footer { margin-top: 90px; padding: 30px 0 44px; color: var(--mute); font-size: 16px; border-top: 1px solid #D5E4E0; }
+:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
+@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } .pair.flip > div { order: 0; } .go + a { display: block; margin: 16px 0 0; } }
+</style>
+</head>
+<body>
+<div class="top"><div class="wrap">
+  <nav><img src="logo.svg" alt="" width="34" height="34">SarvāLens<a href="https://github.com/sukantadas194/SarvaLens">GitHub</a></nav>
+  <h1>See the whole lead</h1>
+  <p>Open an email, a LinkedIn profile or a company website. SarvāLens researches it, scores it and tells you what to do next, right beside the page.</p>
+  <a class="go" href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download free</a><a href="#install">How to install</a>
+  <img class="shot" src="images/overview.webp" width="1800" height="1075" alt="A demo email with the SarvāLens panel open on the right">
+</div></div>
+<main class="wrap">
+  <section class="pair"><div><h2>Inbound or outbound, it adjusts</h2><p>An enquiry is scored on fit, revenue and engagement. A prospect is scored on fit and position. Headings and messages change to match.</p></div><img src="images/inbound-outbound.webp" loading="lazy" width="1700" height="1025" alt="Inbound and outbound views side by side"></section>
+  <section class="pair flip"><div><h2>It learns who you sell to</h2><p>Sign in with your work email. SarvāLens researches your company and prepares an ideal customer profile. Click anything to change it.</p></div><img src="images/icp.webp" loading="lazy" width="1700" height="1025" alt="Ideal customer profile page"></section>
+  <section class="pair"><div><h2>Bring your own contact data</h2><p>Add your key for Apollo.io, Lusha, Selling.com, Hunter, People Data Labs, Prospeo, RocketReach or ContactOut. Every detail shows which service it came from.</p></div><img src="images/enrichment.webp" loading="lazy" width="1700" height="1025" alt="Enrichment settings"></section>
+  <section><h2>Make it yours</h2><img class="full" src="images/themes.webp" loading="lazy" width="1700" height="700" alt="Five themes: Globe, Midnight, Marigold, Orchid and Graphite"></section>
+  <section id="install"><h2>Install in five steps</h2>
+    <ol><li><a href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download SarvaLens.zip</a> and unzip it. You also need <a href="https://www.python.org/downloads/">Python 3.10 or later</a>.</li><li>Double-click <code>start.bat</code> on Windows, or run <code>./start.sh</code> on Mac or Linux. Leave the window open.</li><li>In Chrome, open <code>chrome://extensions</code>, turn on Developer mode, press Load unpacked and choose the <code>extension</code> folder.</li><li>Press Alt+S, then the gear icon. Add one AI key and one search key under Usage and health.</li><li>Sign in with your work email and analyse your first page.</li></ol></section>
+  <section><h2>Your keys and leads stay with you</h2><p style="max-width:68ch;margin-top:12px;color:var(--mute)">There is no SarvāLens server and no tracking. A page is read only when you press Analyse, and its text goes only to the services whose keys you added.</p></section>
+</main>
+<footer><div class="wrap">Free and open source under the MIT license. Made by Sukanta Das. The people and companies in the pictures are made up.</div></footer>
+</body>
+</html>

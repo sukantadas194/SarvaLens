@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="SarvāLens">
+  <path d="M85 85L113 113" stroke="#F0A52E" stroke-width="14" stroke-linecap="round"/>
+  <g fill="none" stroke="#0E9F83">
+    <path d="M12.799999999999997 37H91.2M12.799999999999997 67H91.2" stroke-width="5"/>
+    <ellipse cx="52" cy="52" rx="19" ry="42" stroke-width="5"/>
+    <circle cx="52" cy="52" r="42" stroke-width="9"/>
+  </g>
+</svg>

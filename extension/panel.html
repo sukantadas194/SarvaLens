@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width">
+<title>SarvāLens</title>
+<link rel="stylesheet" href="ui.css">
+</head>
+<body class="surface">
+<header>
+  <img src="logo.svg" alt="" width="28" height="28">
+  <strong>SarvāLens</strong>
+  <span id="engine" class="engine" role="status">Checking</span>
+  <button id="nav" class="quiet">Leads</button>
+  <button id="gear" class="iconbtn" aria-label="Settings" title="Settings"></button>
+</header>
+<main id="view-sign" hidden></main>
+<main id="view-lens" hidden>
+  <div class="bar">
+    <div class="where"><span id="where-kind">This page</span><b id="where-title">Ready when you are</b></div>
+    <button id="go" class="primary">Analyse</button>
+  </div>
+  <div class="seg" id="mode" role="radiogroup" aria-label="Approach"></div>
+  <ol id="steps" class="steps" hidden>
+    <li data-s="local">Read</li><li data-s="lead">Lead</li><li data-s="company">Company</li><li data-s="final">Score</li>
+  </ol>
+  <div id="notice" class="notice" role="alert" hidden></div>
+  <section id="welcome" class="welcome">
+    <img src="logo.svg" alt="" width="76" height="76">
+    <h1>See the whole lead</h1>
+    <p>Open an email, a LinkedIn profile or a company website, then press Analyse.</p>
+  </section>
+  <div id="result" hidden></div>
+</main>
+<main id="view-leads" hidden></main>
+<script src="ui.js"></script>
+<script src="panel.js"></script>
+</body>
+</html>

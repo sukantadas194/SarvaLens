@@ -1,0 +1,15 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: git archive --prefix=SarvaLens/ -o SarvaLens.zip HEAD app.py engine extension apps-script requirements.txt start.bat start.sh .env.example README.md LICENSE
+      - run: gh release create "$GITHUB_REF_NAME" SarvaLens.zip --title "SarvāLens ${GITHUB_REF_NAME#v}" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
