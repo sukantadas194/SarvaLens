@@ -3,47 +3,59 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>SarvāLens: see the whole lead</title>
-<meta name="description" content="A free, open source Chrome side panel that researches and scores any email, LinkedIn profile or company website.">
-<meta property="og:title" content="SarvāLens"><meta property="og:description" content="See the whole lead, right beside your inbox."><meta property="og:image" content="https://sukantadas194.github.io/SarvaLens/images/social.jpg">
+<title>SarvāLens: know who’s writing before you reply</title>
+<meta name="description" content="A free Chrome side panel that researches and scores the person behind any email, LinkedIn profile or company website.">
+<meta property="og:title" content="SarvāLens"><meta property="og:description" content="Know who’s writing before you reply."><meta property="og:image" content="https://sukantadas194.github.io/SarvaLens/images/social.jpg">
 <link rel="icon" href="logo.svg">
-<style>
-:root { --ink: #0E2A2B; --mute: #4C6465; --green: #0B7A62; --gold: #F4B24A; color-scheme: light; }
-* { box-sizing: border-box; margin: 0; }
-body { font: 18px/1.6 "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; color: var(--ink); background: #F4F9F7; }
-.wrap { width: min(1120px, 100% - 40px); margin-inline: auto; }
-.top { background: linear-gradient(135deg, #0B2324, #17504C); color: #F3F7F5; padding: 26px 0 0; overflow: hidden; }
-nav { display: flex; align-items: center; gap: 11px; font-weight: 650; font-size: 21px; } nav a { margin-left: auto; color: inherit; font-size: 17px; font-weight: 500; }
-h1 { font-size: clamp(38px, 6vw, 66px); line-height: 1.08; font-weight: 650; letter-spacing: -.02em; text-wrap: balance; max-width: 13ch; margin-top: clamp(48px, 8vw, 92px); }
-.top p { max-width: 52ch; margin: 22px 0 30px; color: #C4DAD5; font-size: 20px; }
-.go { display: inline-block; background: var(--gold); color: #2B1B00; font-weight: 650; padding: 13px 26px; border-radius: 12px; text-decoration: none; } .go + a { color: #F3F7F5; margin-left: 20px; }
-img { max-width: 100%; height: auto; display: block; } .shot { margin-top: 60px; border-radius: 18px 18px 0 0; }
-section { padding: clamp(56px, 8vw, 96px) 0 0; } h2 { font-size: clamp(27px, 3.6vw, 38px); line-height: 1.18; font-weight: 650; letter-spacing: -.01em; text-wrap: balance; }
-.pair { display: grid; grid-template-columns: 5fr 7fr; gap: clamp(24px, 5vw, 64px); align-items: center; } .pair p { color: var(--mute); margin-top: 12px; } .pair.flip > div { order: 2; } .pair img, .full { border-radius: 16px; }
-ol { margin: 22px 0 0; padding-left: 24px; max-width: 68ch; } li { padding: 6px 0; } a { color: var(--green); } code { font-size: .92em; background: #E2EEEA; padding: 2px 6px; border-radius: 5px; }
-.full { margin-top: 30px; } footer { margin-top: 90px; padding: 30px 0 44px; color: var(--mute); font-size: 16px; border-top: 1px solid #D5E4E0; }
-:focus-visible { outline: 3px solid var(--gold); outline-offset: 3px; }
-@media (max-width: 760px) { .pair { grid-template-columns: 1fr; } .pair.flip > div { order: 0; } .go + a { display: block; margin: 16px 0 0; } }
-</style>
+<link rel="stylesheet" href="app/ui.css">
+<link rel="stylesheet" href="site.css">
 </head>
-<body>
-<div class="top"><div class="wrap">
-  <nav><img src="logo.svg" alt="" width="34" height="34">SarvāLens<a href="https://github.com/sukantadas194/SarvaLens">GitHub</a></nav>
-  <h1>See the whole lead</h1>
-  <p>Open an email, a LinkedIn profile or a company website. SarvāLens researches it, scores it and tells you what to do next, right beside the page.</p>
-  <a class="go" href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download free</a><a href="#install">How to install</a>
-  <img class="shot" src="images/overview.webp" width="1800" height="1075" alt="A demo email with the SarvāLens panel open on the right">
+<body class="site">
+<div class="sea"><div class="wrap">
+  <nav class="bar1" aria-label="Main"><span class="name"><img src="logo.svg" alt="" width="34" height="34">SarvāLens</span><a href="#install" class="keep">Install</a><a href="#privacy">Privacy</a><a href="https://github.com/sukantadas194/SarvaLens" class="keep">GitHub</a></nav>
+  <header class="lede">
+    <h1>Know who’s writing before you reply</h1>
+    <p>SarvāLens sits beside your inbox. It looks up the person and company behind an email, a LinkedIn profile or a website, and tells you how well they fit and what to do next.</p>
+    <a class="cta" href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download for Chrome</a><a href="#install">How to install</a>
+  </header>
+  <div class="stage">
+    <div class="win">
+      <div class="pick" id="pick" role="tablist" aria-label="Try it on"></div>
+      <article class="doc" id="doc" tabindex="0" aria-label="Example page"></article>
+      <div class="side" id="side" tabindex="0" aria-label="The SarvāLens panel, working"></div>
+    </div>
+    <div class="swap" id="swap"><span>Try another theme</span></div>
+  </div>
 </div></div>
+
 <main class="wrap">
-  <section class="pair"><div><h2>Inbound or outbound, it adjusts</h2><p>An enquiry is scored on fit, revenue and engagement. A prospect is scored on fit and position. Headings and messages change to match.</p></div><img src="images/inbound-outbound.webp" loading="lazy" width="1700" height="1025" alt="Inbound and outbound views side by side"></section>
-  <section class="pair flip"><div><h2>It learns who you sell to</h2><p>Sign in with your work email. SarvāLens researches your company and prepares an ideal customer profile. Click anything to change it.</p></div><img src="images/icp.webp" loading="lazy" width="1700" height="1025" alt="Ideal customer profile page"></section>
-  <section class="pair"><div><h2>Bring your own contact data</h2><p>Add your key for Apollo.io, Lusha, Selling.com, Hunter, People Data Labs, Prospeo, RocketReach or ContactOut. Every detail shows which service it came from.</p></div><img src="images/enrichment.webp" loading="lazy" width="1700" height="1025" alt="Enrichment settings"></section>
-  <section><h2>Make it yours</h2><img class="full" src="images/themes.webp" loading="lazy" width="1700" height="700" alt="Five themes: Globe, Midnight, Marigold, Orchid and Graphite"></section>
-  <section id="install"><h2>Install in three steps</h2><img class="full" src="images/install.webp" loading="lazy" width="1875" height="750" alt="Download the zip, drop it on the Extensions page, paste your AI key">
-    <ol><li><a href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download SarvaLens.zip</a>. Don’t unzip it.</li><li>Type <code>chrome://extensions</code> in Chrome’s address bar, turn on Developer mode at the top right, then drag the zip onto the page.</li><li>The setup page opens by itself. Choose Groq, Gemini, Mistral, Cohere, Hugging Face or Cloudflare, paste your key, enter your work email and press Start.</li></ol>
-    <p style="margin-top:16px;color:var(--mute)">Then open an email, press Alt+S and press Analyse. You need Chrome 120 or later on a computer.</p></section>
-  <section><h2>Your keys and leads stay with you</h2><p style="max-width:68ch;margin-top:12px;color:var(--mute)">There is no SarvāLens server and no tracking. A page is read only when you press Analyse, and its text goes only to the services whose keys you added. <a href="privacy.html">Read the privacy policy</a>.</p></section>
+  <section class="block">
+    <h2>You open the page. The research is already done.</h2>
+    <p class="intro">There’s no button to press. Everyone it looks at is kept in your history, so the same company is never researched twice.</p>
+    <ul class="does" id="does"></ul>
+  </section>
+  <section class="block pair">
+    <div><h2>It learns your business first</h2><p>Enter your work email once. SarvāLens reads your company’s website and prepares your profile and your ideal customer. Every lead is scored against them.</p><p>Click any line to correct it. Your changes are never overwritten.</p></div>
+    <img class="shot" src="images/icp.webp" loading="lazy" width="1360" height="860" alt="The ideal customer page, with positions, places and industries prepared automatically">
+  </section>
+  <section class="block" id="install">
+    <h2>Install it in three steps</h2>
+    <ol class="steps1">
+      <li><h3>Download the file</h3><p><a href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">SarvaLens.zip</a> goes to your Downloads folder. Don’t unzip it.</p></li>
+      <li><h3>Drop it into Chrome</h3><p>Type <code>chrome://extensions</code> in the address bar, turn on Developer mode at the top right, then drag the file onto the page.</p></li>
+      <li><h3>Add a key and your email</h3><p>The setup page opens by itself. One key from Groq, Gemini, Mistral, Cohere, Hugging Face or Cloudflare is enough.</p></li>
+    </ol>
+    <p class="note1">Then press Alt+S on any email. To get new versions by themselves, open Settings, then Updates, and choose a folder once. You need Chrome 122 or later on a computer.</p>
+  </section>
 </main>
-<footer><div class="wrap">Free and open source under the MIT license. Made by Sukanta Das. The people and companies in the pictures are made up.</div></footer>
+
+<section class="sea last" id="privacy"><div class="wrap">
+  <div><h2>Your keys and leads stay on your computer</h2><p>SarvāLens has no server and no tracking. Text goes only to the AI, search and contact services whose keys you add. It’s built to leave banks, government sites and web apps alone. <a href="privacy.html">Read the privacy policy</a></p></div>
+  <div class="act1"><a class="cta" href="https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip">Download for Chrome</a></div>
+</div></section>
+<footer class="wrap foot">Free and open source under the MIT license. Made by Sukanta Das. The people and companies shown here are made up.</footer>
+<script src="app/icons.js"></script>
+<script src="app/ui.js"></script>
+<script src="demo.js"></script>
 </body>
 </html>

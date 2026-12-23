@@ -40,6 +40,7 @@ test('detects inbound and outbound', async () => {
   }
 });
 test('never opens private addresses', () => { for (const u of ['http://127.0.0.1/', 'https://127.0.0.1/', 'https://localhost/', 'https://192.168.1.1/', 'https://[::1]/', 'https://2130706433/', 'https://router.local/', 'https://a.example:8443/', 'file:///etc/passwd']) assert(!Core.isPublic(u), u); assert(Core.isPublic('https://acme.co.in/about')); });
+test('never researches private or unrelated websites by itself', () => { for (const u of ['https://www.google.com/x', 'https://x.com/a', 'https://netbanking.hdfcbank.com/', 'https://login.acme.example/', 'https://income.gov.in/', 'https://seller.example/', 'https://shop.seller.example/', 'http://acme.example/']) assert(!Core.worthALook(u, 'seller.example'), u); for (const u of ['https://www.acme.co.in/about', 'https://netbox.example/', 'https://happy.example/', 'https://exact.com/']) assert(Core.worthALook(u, 'seller.example'), u); });
 test('writes dates one way', () => { for (const d of ['Sep 07, 2021', '7 September 2021', '07-Sep-2021', '7th Sept 2021']) assert.equal(T.fullDate(d), '7 September 2021'); });
 
 test('recognises pasted keys and whole .env files', async () => {
@@ -60,15 +61,22 @@ test('works with a key from any one AI service', async () => {
   answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: cases.CLOUDFLARE_API_TOKEN, chosen: 'CLOUDFLARE_API_TOKEN' }), /wasn’t accepted/); same(store.keys, {});
 });
 test('refuses a wrong key and never shows a saved one', async () => {
-  answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: 'gsk_wrongwrong1' }), /wasn’t accepted/); assert.equal(store.keys.GROQ_API_KEY, undefined);
-  answer = () => ({ data: {} }); const out = JSON.stringify(await api('/keys/paste', { text: 'gsk_secretsecret' })); assert(!out.includes('secret')); assert.equal(store.keys.GROQ_API_KEY, 'gsk_secretsecret');
+  answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: 'gsk_wrongwrong1' }), /wasn’t accepted/); assert.equal(store.keys.GROQ_API_KEY, 'gsk_testtesttest');
+  answer = () => ({ data: {} }); const out = JSON.stringify(await api('/keys/paste', { text: 'gsk_secretsecret' })); assert(!out.includes('secret')); assert.equal(store.keys.GROQ_API_KEY, 'gsk_testtesttest,gsk_secretsecret');
   assert(!JSON.stringify(await api('/usage')).includes('secretsecret'));
-  await assert.rejects(api('/keys/save', { name: 'PATH', key: 'x' }), /Unknown service/); await assert.rejects(api('/keys/save', { service: 'lusha', key: 'bad\nx' }), /doesn’t look like/);
+  await assert.rejects(api('/enrich/key', { service: 'nope', key: 'x' }), /Unknown service/); await assert.rejects(api('/enrich/key', { service: 'lusha', key: 'bäd' }), /doesn’t look like/);
 });
 test('falls back past a busy model and pauses a bad key for longer', async () => {
   store.keys.COHERE_API_KEY = 'c'; let n = 0;
   answer = (c) => c.host === 'api.cohere.com' ? { data: { message: { content: [{ text: '{"ok":1}' }] } } } : ++n === 1 ? { code: 503 } : { code: 401 };
-  const [out, model] = await T.ask('hi'); same(out, { ok: 1 }); assert.equal(model, 'command-a-03-2025'); assert(T.paused.get('groq') > T.paused.get('groq:openai/gpt-oss-120b'));
+  const [out, model] = await T.ask('hi'); same(out, { ok: 1 }); assert.equal(model, 'command-a-03-2025'); assert(T.paused.get('groq#0') > T.paused.get('groq#0:openai/gpt-oss-120b'));
+});
+test('several keys for one service share the work, and a refused key hands over', async () => {
+  store.keys = { GROQ_API_KEY: 'gsk_one11111,gsk_two22222' }; const used = () => calls.map((c) => c.headers.Authorization.slice(-3));
+  answer = () => groq({ ok: 1 }); await T.ask('a'); await T.ask('b'); same(new Set(used()).size, 2);
+  calls = []; answer = (c) => c.headers.Authorization.endsWith('111') ? { code: 401 } : groq({ ok: 1 }); await T.ask('c'); await T.ask('d'); await T.ask('e'); assert(used().filter((x) => x === '111').length <= 1); assert.equal(used().filter((x) => x === '222').length, 3);
+  const g = (await api('/usage')).services[0]; same(g.keys.map((x) => x.tail), ['1111', '2222']); const left = await api('/keys/remove', { name: 'GROQ_API_KEY', index: 0 }); same(left.services[0].keys.map((x) => x.tail), ['2222']);
+  store.keys = { APOLLO_API_KEY: 'spent,good' }; answer = (c) => c.headers['x-api-key'] === 'spent' ? { code: 402 } : contacts(c); assert.equal((await api('/enrich', PERSON)).data.title, 'COO');
 });
 test('starts a second model when the first is slow', async () => {
   const real = ctx.setTimeout; ctx.setTimeout = (f, ms) => real(f, ms / 100); let n = 0;
@@ -85,6 +93,12 @@ test('sends results in steps, removes unsupported facts and remembers the answer
   assert.equal(d.designation, 'Purchase Manager'); assert.equal(d.mobile, '9876543210'); same(d.recommendedSolution.products.map((p) => p.name), ['ACME MTS Series MCCB', 'LED Flood Lights']);
   assert.equal(d.mode, 'inbound'); assert.match(d.companyProfile.confidence, /^Low, 1 of 8/); assert.equal(d.companyProfile.gstin, ''); assert.equal(d.companyProfile.telephone, '');
   calls = []; const again = await events('/analyze', body); assert.equal(again.at(-1).data.cached, true); assert.equal(calls.length, 0);
+});
+test('a company website is researched once and kept until you refresh', async () => {
+  answer = pipeline; const page = { kind: 'website', url: 'https://www.testwell.example/a', text: 'Testwell Industries Pvt Ltd makes panels.' }; const first = (await events('/analyze', page)).at(-1).data;
+  store.cacheIndex = Object.fromEntries(Object.keys(store.cacheIndex).map((k) => [k, 1])); await Core.cachePut('enrich:x', 1); calls = [];
+  const again = (await events('/analyze', { ...page, url: 'https://testwell.example/contact', text: 'Other words entirely here.' })); same(again.map((e) => e.stage), ['final']); assert.equal(again[0].data.clientName, first.clientName); assert.equal(calls.length, 0);
+  await events('/analyze', { ...page, fresh: true }); assert(calls.length > 1); const { recent } = await api('/recent'); assert.equal(recent.length, 1); assert.equal((await api('/recent/open', { key: recent[0].key })).kind, 'website');
 });
 test('works with one Groq key, using its own web search', async () => {
   store.keys = { GROQ_API_KEY: 'gsk_only' };

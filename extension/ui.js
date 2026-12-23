@@ -7,23 +7,19 @@ function el(tag, props = {}, ...kids) {
   n.append(...kids.flat(3).filter((x) => x !== null && x !== undefined && x !== '' && x !== false));
   return n;
 }
-const ICONS = {
-  status: 'M4 5h16v11H9l-5 4z', fit: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8z', company: 'M5 21V4h9v17M14 9h5v12M3 21h18M8 8h3M8 12h3M8 16h3',
-  client: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.500-6 8-6s8 2 8 6', enquiry: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4', openers: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
-  sources: 'M10 14l4-4M8 11l-3 3a3.500 3.500 0 0 0 5 5l3-3M16 13l3-3a3.500 3.500 0 0 0-5-5l-3 3', actions: 'M13 3L5 13h6l-1 8 8-11h-6z',
-  pin: 'M12 21s7-6.500 7-11.500A7 7 0 0 0 5 9.500C5 14.500 12 21 12 21zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z', gear: 'M12 5.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100', usage: 'M4 20V10M10 20V4M16 20v-7M21 20H3', icp: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 1v5M12 18v5M1 12h5M18 12h5',
-  layout: 'M4 5h16M4 12h16M4 19h16', data: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0', enriched: 'M12 3l2.500 6.500L21 12l-6.500 2.500L12 21l-2.500-6.500L3 12l6.500-2.500z', look: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500S14 16 16 16h2a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
-};
 function icon(name, size = 16) {
-  const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
-  for (const [k, v] of Object.entries({ viewBox: '0 0 24 24', width: size, height: size, fill: 'none', stroke: 'currentColor', 'stroke-width': name === 'grip' ? 3 : 1.9, 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' })) s.setAttribute(k, v);
-  p.setAttribute('d', ICONS[name]); s.append(p); return s;
+  const ns = 'http://www.w3.org/2000/svg', n = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
+  for (const [k, v] of Object.entries({ viewBox: '0 0 256 256', width: size, height: size, fill: 'currentColor', 'aria-hidden': 'true', class: 'i' })) n.setAttribute(k, v);
+  p.setAttribute('d', ICONS[name] || ICONS.info); n.append(p); return n;
 }
+const iconButton = (name, label, onclick, props = {}) => el('button', { type: 'button', className: 'ib', title: label, 'aria-label': label, onclick, ...props }, icon(name, props.size || 17));
 const webUrl = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
 const link = (u, label) => webUrl(u) ? el('a', { href: webUrl(u), target: '_blank', rel: 'noreferrer' }, label || u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')) : u;
 function toast(t) { let n = document.getElementById('toast'); if (!n) document.body.append(n = el('div', { id: 'toast', role: 'status' })); n.textContent = t; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), 2400); }
 function download(name, text, type) { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 const copy = (t) => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('Chrome blocked copying'));
+// The icon turns into a tick, so you see what was copied.
+const copyBtn = (label, text) => { const b = iconButton('copy', 'Copy ' + label.toLowerCase(), () => copy(text).then(() => { b.replaceChildren(icon('check', 16)); b.classList.add('ok'); setTimeout(() => { b.replaceChildren(icon('copy', 16)); b.classList.remove('ok'); }, 1400); })); return b; };
 
 // ---------- colour ----------
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -34,14 +30,14 @@ const inkOn = (bg) => contrast('#0F1C1D', bg) >= contrast('#FFFFFF', bg) ? '#0F1
 function readable(c, bg, min = 4.5) { const to = inkOn(bg); let out = c; for (let t = .1; contrast(out, bg) < min && t <= 1; t += .1) out = mix(c, to, t); return out; }
 
 const THEMES = {
-  globe: { name: 'Globe', bg: '#EAF3F0', bg2: '#CFE6E4', card: '#FFFFFF', hero: '#0E2A2B', hero2: '#17504C', accent: '#0B7A62', fit: '#E39A1F', company: '#2F6FB5', client: '#0E9F83', enquiry: '#CC5A3A', openers: '#7A5BB5', buttons: ['#0E9F83', '#2F6FB5', '#2E9E4F', '#D98B1C', '#7A5BB5', '#CC5A3A'] },
-  midnight: { name: 'Midnight', bg: '#0C1328', bg2: '#1B2A5C', card: '#17203F', hero: '#25357A', hero2: '#5A3E9C', accent: '#7FB4FF', fit: '#FFB454', company: '#7FB4FF', client: '#4FD8B4', enquiry: '#FF8B7E', openers: '#C39BFF', buttons: ['#4FD8B4', '#7FB4FF', '#5BD67A', '#FFB454', '#C39BFF', '#FF8B7E'] },
-  marigold: { name: 'Marigold', bg: '#FFF3D1', bg2: '#FFD79A', card: '#FFFDF7', hero: '#5B1D3C', hero2: '#A23B3B', accent: '#A8361F', fit: '#D97A06', company: '#8A2F5B', client: '#1E7F74', enquiry: '#C2412D', openers: '#5C6B1F', buttons: ['#C2412D', '#8A2F5B', '#1E7F74', '#D97A06', '#5C6B1F', '#B0306A'] },
-  orchid: { name: 'Orchid', bg: '#F6EEFC', bg2: '#FAD3E6', card: '#FFFFFF', hero: '#4A1D6B', hero2: '#B0367F', accent: '#8A2BA8', fit: '#D9649A', company: '#6A4BD0', client: '#1D8FA3', enquiry: '#C23B73', openers: '#A0632A', buttons: ['#8A2BA8', '#6A4BD0', '#1D8FA3', '#D9649A', '#C23B73', '#A0632A'] },
-  graphite: { name: 'Graphite', bg: '#17191B', bg2: '#2F383B', card: '#212528', hero: '#31393D', hero2: '#4E5B3A', accent: '#C2E35B', fit: '#C2E35B', company: '#8FC7E8', client: '#F0B36A', enquiry: '#F08F8F', openers: '#B9A6F2', buttons: ['#C2E35B', '#8FC7E8', '#6FD39A', '#F0B36A', '#B9A6F2', '#F08F8F'] },
+  globe: { name: 'Marine', bg: '#EDF0F6', card: '#FFFFFF', hero: '#14224A', accent: '#2546C7', brass: '#E9A63C', fit: '#A8650A', company: '#2546C7', client: '#0F7568', enquiry: '#A03355', openers: '#6547AD', buttons: ['#2546C7', '#14224A', '#1B8A4B', '#5B6785', '#A8650A', '#A03355'] },
+  midnight: { name: 'Midnight', bg: '#0D111B', card: '#151B29', hero: '#22305C', accent: '#93A9FF', brass: '#F2B95A', fit: '#F2B95A', company: '#93A9FF', client: '#6FD0BC', enquiry: '#F093AE', openers: '#BFA7F5', buttons: ['#93A9FF', '#C5CEEA', '#6FCF97', '#9AA6C4', '#F2B95A', '#F093AE'] },
+  marigold: { name: 'Ember', bg: '#F1EDEE', card: '#FFFFFF', hero: '#43141F', accent: '#A92C2C', brass: '#E8A34C', fit: '#A05A0C', company: '#A92C2C', client: '#2B6F62', enquiry: '#8A2F63', openers: '#6A5320', buttons: ['#A92C2C', '#43141F', '#2B7A4B', '#75606A', '#A05A0C', '#8A2F63'] },
+  orchid: { name: 'Plum', bg: '#F0EEF5', card: '#FFFFFF', hero: '#2F1B4D', accent: '#6A3BB8', brass: '#EFA7A0', fit: '#A94A4A', company: '#6A3BB8', client: '#1C6F80', enquiry: '#A62C6E', openers: '#4B51B5', buttons: ['#6A3BB8', '#2F1B4D', '#23804F', '#6E6485', '#A94A4A', '#A62C6E'] },
+  graphite: { name: 'Graphite', bg: '#131416', card: '#1C1E21', hero: '#2C3035', accent: '#A9D3C0', brass: '#E4C685', fit: '#E4C685', company: '#A6C8E4', client: '#A9D3C0', enquiry: '#E5A3A3', openers: '#C6B8E6', buttons: ['#A9D3C0', '#D5D8DC', '#8FD3A5', '#A3A9B0', '#E4C685', '#E5A3A3'] },
 };
-const FONTS = { 'Segoe UI': '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif', Bahnschrift: 'Bahnschrift,"DIN Alternate",sans-serif', Calibri: 'Calibri,Carlito,sans-serif', Candara: 'Candara,Optima,sans-serif', Verdana: 'Verdana,"DejaVu Sans",sans-serif', 'Trebuchet MS': '"Trebuchet MS",sans-serif', Georgia: 'Georgia,"DejaVu Serif",serif', Cambria: 'Cambria,Caladea,serif' };
-const COLOURS = { bg: 'Background, top', bg2: 'Background, bottom', card: 'Cards', hero: 'Main card, start', hero2: 'Main card, end', accent: 'Links and highlights', fit: 'Customer fit', company: 'Company profile', client: 'Client information', enquiry: 'Enquiry details', openers: 'Good openers' };
+const FONTS = { Schibsted: '"Schibsted Grotesk","Segoe UI",system-ui,sans-serif', 'Segoe UI': '"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif', Bahnschrift: 'Bahnschrift,"DIN Alternate",sans-serif', Calibri: 'Calibri,Carlito,sans-serif', Candara: 'Candara,Optima,sans-serif', Verdana: 'Verdana,"DejaVu Sans",sans-serif', 'Trebuchet MS': '"Trebuchet MS",sans-serif', Georgia: 'Georgia,"DejaVu Serif",serif', Cambria: 'Cambria,Caladea,serif' };
+const COLOURS = { bg: 'Background', card: 'Sheet', hero: 'Lead header', brass: 'Score', accent: 'Links and main button', fit: 'Customer fit', company: 'Company profile', client: 'Client information', enquiry: 'Enquiry details', openers: 'Good openers' };
 
 // ---------- layout ----------
 const SECTIONS = {
@@ -61,10 +57,11 @@ const defaultLayout = (mode) => ['status', 'fit', 'company', 'client', 'enriched
   .map((id) => ({ id, on: true, fields: Object.keys(SECTIONS[id][1]).map((f) => ({ id: f, on: true })) }));
 const BUILTIN = { save: 'Save lead', reply: 'Draft reply', whatsapp: 'WhatsApp', refresh: 'Refresh', enrich: 'Enrich contact', email: 'Email', summary: 'Copy summary' };
 const defaultButtons = () => Object.keys(BUILTIN).map((id, i) => ({ id, kind: 'builtin', name: '', on: i < 5, slot: i }));
-const defaults = () => ({ theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : 'globe', colours: {}, font: 'Segoe UI', size: 14, buttonStyle: 'glass', layout: { inbound: defaultLayout('inbound'), outbound: defaultLayout('outbound') }, buttons: defaultButtons() });
+const defaults = () => ({ theme: matchMedia('(prefers-color-scheme: dark)').matches ? 'midnight' : 'globe', colours: {}, look: 4, font: 'Schibsted', size: 14, buttonStyle: 'soft', layout: { inbound: defaultLayout('inbound'), outbound: defaultLayout('outbound') }, buttons: defaultButtons() });
 // Adds anything newer versions introduce to a layout or button list you saved earlier.
 function upgrade(saved) {
   const ui = { ...defaults(), ...(saved || {}) };
+  if (saved && saved.look !== 4) Object.assign(ui, { look: 4, colours: {}, font: 'Schibsted', buttonStyle: 'soft' }); // version 4 has a new design
   for (const mode of ['inbound', 'outbound']) defaultLayout(mode).forEach((s, i) => { if (!ui.layout[mode].some((x) => x.id === s.id)) ui.layout[mode].splice(i, 0, s); });
   for (const b of defaultButtons()) if (!ui.buttons.some((x) => x.id === b.id)) ui.buttons.push(b);
   return ui;
@@ -73,82 +70,98 @@ async function loadUi() { return upgrade((await chrome.storage.local.get('ui')).
 const saveUi = (ui) => chrome.storage.local.set({ ui });
 
 function applyLook(node, ui) {
-  const c = { ...(THEMES[ui.theme] || THEMES.globe), ...ui.colours }, ink = inkOn(c.card), s = node.style, dark = ink === '#FFFFFF';
-  const set = (k, v) => s.setProperty('--' + k, v);
+  const c = { ...(THEMES[ui.theme] || THEMES.globe), ...ui.colours }, dark = inkOn(c.card) === '#FFFFFF', s = node.style, set = (k, v) => s.setProperty('--' + k, v);
   for (const k of Object.keys(COLOURS)) set(k, c[k]);
-  const text = dark ? '#EEF2F6' : mix(c.hero, '#0F1C1D', .6);
-  set('ink', readable(text, c.card, 9)); set('mute', readable(mix(text, c.card, .36), c.card, 5.4)); set('line', mix(c.card, text, dark ? .16 : .11));
-  const page = inkOn(c.bg) === '#FFFFFF' ? '#EEF2F6' : '#13201F';
-  set('page-ink', page); set('page-mute', readable(readable(mix(page, c.bg, .34), c.bg), c.bg2));
-  const lighter = lum(c.hero) > lum(c.hero2) ? c.hero : c.hero2, darker = lighter === c.hero ? c.hero2 : c.hero, hi = inkOn(lighter) === '#FFFFFF' ? '#FFFFFF' : inkOn(darker);
-  set('hero-ink', hi); set('link', readable(c.accent, c.card)); set('page-link', readable(readable(c.accent, c.bg), c.bg2)); set('accent-ink', inkOn(c.accent));
-  for (const k of ['fit', 'company', 'client', 'enquiry', 'openers']) set(k + '-text', readable(c[k], mix(c.card, c[k], .14)));
-  set('font', FONTS[ui.font] || FONTS['Segoe UI']); set('size', ui.size + 'px');
+  const text = dark ? '#E9ECF3' : mix(c.hero, '#0C1020', .55), page = inkOn(c.bg) === '#FFFFFF' ? '#E9ECF3' : text;
+  set('ink', readable(text, c.card, 9)); set('mute', readable(mix(text, c.card, .38), c.card, 4.8)); set('line', mix(c.card, text, dark ? .13 : .1)); set('soft', mix(c.card, text, dark ? .07 : .04));
+  set('page-ink', page); set('page-mute', readable(mix(page, c.bg, .36), c.bg, 4.8)); set('page-line', mix(c.bg, page, .12));
+  set('hero-ink', inkOn(c.hero) === '#FFFFFF' ? '#FFFFFF' : '#0C1020'); set('link', readable(c.accent, c.card)); set('page-link', readable(c.accent, c.bg)); set('accent-ink', inkOn(c.accent)); set('brass-hero', readable(c.brass, c.hero, 3));
+  for (const k of ['fit', 'company', 'client', 'enquiry', 'openers']) set(k + '-text', readable(c[k], c.card));
+  set('good', readable(dark ? '#6FCF97' : '#177245', c.card)); set('bad', readable(dark ? '#F28B82' : '#B3261E', c.card));
+  set('font', FONTS[ui.font] || FONTS.Schibsted); set('size', ui.size + 'px');
   s.colorScheme = dark ? 'dark' : 'light'; node.dataset.buttons = ui.buttonStyle;
 }
 const buttonColour = (ui, b) => b.colour || (ui.colours.buttons || THEMES[ui.theme].buttons)[(b.slot || 0) % 6];
 
 // ---------- result ----------
 const ghost = () => [el('div', { className: 'ghost' }), el('div', { className: 'ghost s' })];
-function row(label, value, extra) { return value ? el('div', { className: 'row' }, el('dt', {}, label), el('dd', {}, value), extra || '') : null; }
-const copyBtn = (label, v) => el('button', { className: 'mini', onclick: () => copy(v), 'aria-label': 'Copy ' + label.toLowerCase() }, 'Copy');
-function stars(score) { const n = el('span', { className: 'stars', role: 'img', 'aria-label': `${score} out of 10` }, '★★★★★★★★★★'); n.style.setProperty('--s', score * 10 + '%'); return n; }
+const sr = (t) => el('span', { className: 'sr' }, t);
+// A line with an icon in place of its name. The name is still there for screen readers and on hover.
+const line = (ic, label, value, ...ends) => value ? el('div', { className: 'ln', title: label }, el('dt', {}, icon(ic, 18), sr(label)), el('dd', {}, value), ...ends) : null;
+const fact = (ic, label, value, src, wide) => value ? el('div', { className: 'fact' + (wide ? ' wide' : '') }, el('dt', {}, icon(ic, 15), label), el('dd', {}, value, src ? el('a', { className: 'src', href: webUrl(src), target: '_blank', rel: 'noreferrer', title: 'Open the source', 'aria-label': 'Source for ' + label.toLowerCase() }, icon('open', 13)) : '')) : null;
+const phoneText = (p) => /^[6-9]\d{9}$/.test(p) ? p.slice(0, 5) + ' ' + p.slice(5) : p;
+function avatar(logo, name) { return logo ? el('span', { className: 'av pic' }, el('img', { src: logo, alt: '' })) : el('span', { className: 'av', 'aria-hidden': 'true' }, (String(name || '').replace(/^(the|mr|ms|mrs|dr)\.?\s+/i, '').match(/[\p{L}\p{N}]/u) || ['?'])[0].toUpperCase()); }
+// The score is drawn as the rim of the lens.
+function lens(score) {
+  const n = el('div', { className: 'lens', role: 'img', 'aria-label': score == null ? 'Working out the score' : `Score ${score} out of 10` }), ns = 'http://www.w3.org/2000/svg', g = document.createElementNS(ns, 'svg');
+  g.setAttribute('viewBox', '0 0 64 64');
+  for (const cls of ['rim', 'arc']) { const c = document.createElementNS(ns, 'circle'); for (const [k, v] of Object.entries({ cx: 32, cy: 32, r: 28, pathLength: 100, class: cls })) c.setAttribute(k, v); g.append(c); }
+  if (score != null) n.style.setProperty('--p', score * 10); else n.classList.add('wait');
+  n.append(g, el('b', {}, score == null ? '' : String(score))); return n;
+}
 const WORD = { ideal: 'Ideal', close: 'Close', outside: 'Outside', unknown: 'Not known', high: 'High', medium: 'Medium', low: 'Low', none: 'None' };
+const MARK = { ideal: 'ideal', high: 'ideal', close: 'close2', medium: 'close2', outside: 'outside', none: 'outside', low: 'outside', unknown: 'unknown' };
+const PART = { fit: 'ICP fit', person: 'Position', revenue: 'Revenue', engagement: 'Engagement' };
+const FACT_ICON = { companyName: 'org', businessType: 'bank', industry: 'industry', coreProducts: 'product', description: 'about', headquarters: 'hq', address: 'address', companySize: 'people', dateOfIncorporation: 'calendar', telephone: 'phone', gstin: 'tax', website: 'web', confidence: 'gauge' };
+const CLIENT_ICON = { clientName: 'user', designation: 'role', mobile: 'mobile', clientEmail: 'email', location: 'pin' };
+const ago = (t) => { const d = Math.floor((Date.now() - t) / 864e5); return d < 1 ? 'today' : d === 1 ? 'yesterday' : d < 30 ? `${d} days ago` : new Date(t).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' }); };
 
 function drawResult(d, ui, ctx = {}) {
   const mode = d.mode || (d.kind === 'email' ? 'inbound' : 'outbound'), out = mode === 'outbound', cp = d.companyProfile, rs = d.recommendedSolution, fit = d.customerSuitability, loading = ctx.loading;
-  const label = (sec, f) => (out && OUT_FIELDS[f] && (sec === 'enquiry' || sec === 'status') ? OUT_FIELDS[f] : SECTIONS[sec][1][f]);
-  const card = (id, ...kids) => { const n = el('section', { className: 'card' }, el('h2', {}, el('span', { className: 'chip' }, icon(id)), (out && OUTBOUND[id]) || SECTIONS[id][0]), ...kids); const own = !/sources|enriched/.test(id); n.style.setProperty('--c', `var(--${own ? id : 'accent'})`); n.style.setProperty('--ct', `var(--${own ? id + '-text' : 'link'})`); return n; };
-  const org = d.companyName || cp?.companyName;
+  const shown = (sec, f) => { const x = ui.layout[mode].find((y) => y.id === sec); return x?.on && x.fields.find((y) => y.id === f)?.on; };
+  const label = (sec, f) => (out && OUT_FIELDS[f] && sec === 'enquiry' ? OUT_FIELDS[f] : SECTIONS[sec][1][f]);
+  const section = (id, aside, ...kids) => { const n = el('section', { className: 'sec', 'aria-label': (out && OUTBOUND[id]) || SECTIONS[id][0] }, el('h2', {}, icon(id, 18), el('span', {}, (out && OUTBOUND[id]) || SECTIONS[id][0]), aside || ''), ...kids); n.style.setProperty('--c', `var(--${/sources|enriched/.test(id) ? 'accent' : id})`); n.style.setProperty('--ct', `var(--${/sources|enriched/.test(id) ? 'link' : id + '-text'})`); return n; };
+  const org = d.companyName || cp?.companyName, person = d.clientName && d.clientName !== org ? d.clientName : '';
   const parts = {
     status: {
-      type: () => el('span', { className: 'tag' }, d.promotional === 'YES' ? 'Promotional' : !d.promotional ? 'Reading' : out ? 'Prospect' : 'Genuine enquiry'),
-      who: () => el('div', {}, el('h1', {}, d.clientName || org || 'Reading this page'), el('p', { className: 'role' }, [d.designation, d.clientName ? org : ''].filter(Boolean).join(', '))),
-      email: () => (d.senderEmail || d.clientEmail) && el('p', {}, d.senderEmail || d.clientEmail),
-      time: () => d.at && el('p', { className: 'dim' }, new Date(d.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + (d.ms ? `, ready in ${(d.ms / 1000).toFixed(1)} s` : '') + (d.cached ? ' (saved result)' : '')),
+      type: () => el('p', { className: 'kind' }, icon(d.kind === 'linkedin' ? 'linkedin' : d.kind === 'website' ? 'web' : 'email', 15), d.promotional === 'YES' ? 'Sales pitch' : !d.promotional ? 'Reading' : out ? 'Prospect' : 'Genuine enquiry'),
+      who: () => el('div', { className: 'who' }, avatar(cp?.logo, org || person), el('div', {}, el('h1', {}, person || org || 'Reading this page'), [person && d.designation, person ? org : cp?.industry].filter(Boolean).map((t) => el('p', {}, t)))),
+      email: () => null, // shown with a copy button under Client Information
+      time: () => d.at && el('p', { className: 'when' }, d.cached ? `Saved ${ago(d.at)}` : new Date(d.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) + (d.ms ? `, ready in ${(d.ms / 1000).toFixed(1)} s` : '')),
     },
     fit: fit && {
-      score: () => el('div', { className: 'score' }, el('b', {}, String(fit.score)), el('div', {}, stars(fit.score), el('span', { className: 'dim' }, 'out of 10'))),
-      label: () => el('p', {}, el('span', { className: 'pill' }, fit.label)),
-      breakdown: () => el('div', {}, fit.breakdown.map((b) => { const i = el('i'); i.style.setProperty('--v', 100 * b.value / b.max + '%'); return el('div', { className: 'meter' }, { fit: 'ICP fit', person: 'Position', revenue: 'Revenue', engagement: 'Engagement' }[b.name] || b.name, i, el('em', {}, `${b.value} / ${b.max}`)); })),
-      icp: () => el('ul', { className: 'match' }, (fit.icp || []).map((m) => el('li', { className: 'm-' + m.match }, m.name, el('b', {}, WORD[m.match] || m.match)))),
-      recommendation: () => el('p', {}, fit.recommendation),
+      recommendation: () => el('p', { className: 'say' }, fit.recommendation),
+      breakdown: () => el('div', { className: 'bars' }, fit.breakdown.map((b) => { const i = el('i'); i.style.setProperty('--v', 100 * b.value / b.max + '%'); return el('div', {}, el('span', {}, PART[b.name] || b.name), el('b', {}, String(b.value), el('small', {}, ' of ' + b.max)), i); })),
+      icp: () => el('ul', { className: 'match' }, (fit.icp || []).map((m) => el('li', { className: 'k-' + (MARK[m.match] || 'unknown'), title: WORD[m.match] || m.match }, icon(MARK[m.match] || 'unknown', 17), el('span', {}, m.name), el('em', {}, WORD[m.match] || m.match)))),
     },
-    company: cp && Object.fromEntries(Object.keys(SECTIONS.company[1]).map((f) => [f, () => {
-      const src = f === 'gstin' ? cp.gstSource : cp.factSources?.[f];
-      return row(label('company', f), f === 'website' ? cp.website && link(cp.website) : cp[f], src ? el('span', { className: 'mini' }, link(src, 'Source')) : '');
-    }])),
-    client: Object.fromEntries(Object.keys(SECTIONS.client[1]).map((f) => [f, () => row(label('client', f), d[f], /mobile|Email/.test(f) && d[f] ? copyBtn(label('client', f), d[f]) : '')])),
+    company: cp && Object.fromEntries(Object.keys(SECTIONS.company[1]).map((f) => [f, () => fact(FACT_ICON[f], label('company', f), f === 'website' ? cp.website && link(cp.website) : cp[f], f === 'gstin' ? cp.gstSource : cp.factSources?.[f], /coreProducts|description|address|companyName|confidence/.test(f))])),
+    client: Object.fromEntries(Object.keys(SECTIONS.client[1]).map((f) => [f, () => line(CLIENT_ICON[f], label('client', f), f === 'mobile' ? d[f] && phoneText(d[f]) : d[f], d[f] ? copyBtn(label('client', f), d[f]) : '')])),
     enquiry: rs && {
-      enquiryFor: () => d.enquiryFor && el('div', { className: 'para' }, el('h3', {}, label('enquiry', 'enquiryFor')), el('p', {}, d.enquiryFor)),
-      match: () => el('div', { className: 'para' }, el('h3', {}, rs.products?.length ? ({ 'EXACT MATCH': 'Exact match', 'CLOSEST MATCH': 'Closest match', ALTERNATIVE: 'Alternative' }[rs.matchType] || 'Possible match') : 'No match in what you sell'),
-        (rs.products || []).map((p) => el('div', { className: 'product' }, el('b', {}, p.name), p.details ? el('span', {}, p.details) : '')), rs.gapAnalysis ? el('p', {}, 'Gap: ' + rs.gapAnalysis) : ''),
-      recommendation: () => rs.recommendation && el('div', { className: 'para' }, el('h3', {}, 'Recommended action'), el('p', {}, rs.recommendation)),
-      conclusion: () => d.conclusion && el('div', { className: 'para' }, el('h3', {}, 'Executive summary'), el('p', {}, d.conclusion)),
+      enquiryFor: () => d.enquiryFor && el('p', { className: 'say' }, d.enquiryFor),
+      match: () => rs.products?.length ? el('div', { className: 'para' }, el('h3', {}, { 'EXACT MATCH': 'You offer exactly this', 'CLOSEST MATCH': 'Your closest match', ALTERNATIVE: 'An alternative you offer' }[rs.matchType] || 'Possible match'), el('ul', { className: 'offerlist' }, rs.products.map((p) => el('li', {}, icon('check', 16), el('div', {}, el('b', {}, p.name), p.details ? el('span', {}, p.details) : '')))), rs.gapAnalysis ? el('p', { className: 'gap' }, icon('warn', 16), rs.gapAnalysis) : '') : el('p', { className: 'gap' }, icon('info', 16), 'Nothing in your company profile matches this.'),
+      recommendation: () => rs.recommendation && el('div', { className: 'para' }, el('h3', {}, 'Next step'), el('p', {}, rs.recommendation)),
+      conclusion: () => d.conclusion && el('div', { className: 'para' }, el('h3', {}, 'In short'), el('p', {}, d.conclusion)),
     },
   };
-  return ui.layout[mode].filter((s) => s.on).map((s) => {
-    if (s.id === 'actions') return loading ? null : el('section', { className: 'bed' }, el('div', { className: 'actions' }, ui.buttons.filter((b) => b.on).map((b) => actionButton(ui, b, ctx.onAction, d))), el('div', { id: ctx.preview ? '' : 'draft' }));
-    if (s.id === 'enriched') return d.enrichment ? card('enriched', enrichedRows(d.enrichment)) : null;
-    if (s.id === 'openers') return d.talkingPoints?.length ? card('openers', el('ul', { className: 'plain' }, d.talkingPoints.map((t) => el('li', {}, t)))) : null;
-    if (s.id === 'sources') return loading || !d.sources?.length ? null : card('sources', el('ul', { className: 'plain' }, d.sources.map((x) => el('li', {}, link(x.url, x.title)))), d.removedFacts?.length ? el('p', { className: 'dim' }, d.removedFacts.length === 1 ? 'One detail from the AI was left out because no source backed it up.' : `${d.removedFacts.length} details from the AI were left out because no source backed them up.`) : '');
+  return ui.layout[mode].filter((s) => s.on).flatMap((s) => {
+    if (s.id === 'actions') return loading ? [] : [dock(ui, ctx.onAction, d), el('div', { id: ctx.preview ? '' : 'draft' })];
+    if (s.id === 'enriched') return d.enrichment ? section('enriched', '', enrichedRows(d.enrichment)) : [];
+    if (s.id === 'openers') return d.talkingPoints?.length ? section('openers', '', el('ul', { className: 'openers' }, d.talkingPoints.map((t) => el('li', {}, el('p', {}, t), copyBtn('opener', t))))) : [];
+    if (s.id === 'sources') return loading || !d.sources?.length ? [] : section('sources', '', el('ul', { className: 'srcs' }, d.sources.map((x) => el('li', {}, link(x.url, x.title), el('span', {}, new URL(webUrl(x.url) || 'https://-').hostname.replace(/^www\./, ''))))), d.removedFacts?.length ? el('p', { className: 'gap' }, icon('shield', 16), d.removedFacts.length === 1 ? 'One detail was left out because no source backed it up.' : `${d.removedFacts.length} details were left out because no source backed them up.`) : '');
     const have = parts[s.id];
-    if (!have) return loading ? card(s.id, ghost()) : null;
+    if (!have) return loading ? section(s.id, '', ghost()) : [];
     const kids = s.fields.filter((f) => f.on && have[f.id]).map((f) => have[f.id]()).filter(Boolean);
-    if (!kids.length) return null;
-    if (s.id === 'status') return el('section', { className: 'hero' }, kids);
-    return card(s.id, s.id === 'company' || s.id === 'client' ? el('dl', {}, kids) : kids);
-  }).filter(Boolean);
+    if (s.id === 'status') return el('section', { className: 'head', 'aria-label': 'Lead' }, el('div', {}, kids), shown('fit', 'score') && (fit || loading) ? lens(fit?.score) : '');
+    if (!kids.length) return [];
+    const grade = s.id === 'fit' && shown('fit', 'label') ? el('span', { className: 'grade g-' + fit.priority }, fit.label) : '';
+    return section(s.id, grade, s.id === 'company' ? el('dl', { className: 'facts2' }, kids) : s.id === 'client' ? el('dl', { className: 'lns' }, kids) : kids);
+  });
 }
-const RICH = { name: 'Name', title: 'Designation', email: 'Email', phone: 'Phone', location: 'Location', linkedin: 'LinkedIn', company: 'Company', website: 'Website', industry: 'Industry', size: 'Employees', founded: 'Founded', headquarters: 'Headquarters', revenue: 'Revenue', companyPhone: 'Company phone' };
+const RICH = { name: ['user', 'Name'], title: ['role', 'Designation'], email: ['email', 'Email'], phone: ['mobile', 'Phone'], location: ['pin', 'Location'], linkedin: ['linkedin', 'LinkedIn'], company: ['org', 'Company'], website: ['web', 'Website'], industry: ['industry', 'Industry'], size: ['people', 'Employees'], founded: ['calendar', 'Founded'], headquarters: ['hq', 'Headquarters'], revenue: ['money', 'Revenue'], companyPhone: ['phone', 'Company phone'] };
 function enrichedRows(e) {
-  const rows = Object.keys(RICH).filter((f) => e.data[f]).map((f) => el('div', { className: 'row' }, el('dt', {}, RICH[f]), el('dd', {}, /linkedin|website/.test(f) ? link(e.data[f]) : e.data[f], el('span', { className: 'from' }, e.from[f])), /email|phone/i.test(f) ? copyBtn(RICH[f], e.data[f]) : ''));
-  return [rows.length ? el('dl', {}, rows) : el('p', {}, 'No match in the services you use.'), el('p', { className: 'dim' }, e.tried.map((t) => t.name + ': ' + (t.fields ? `${t.fields} ${t.fields === 1 ? "detail" : "details"}${t.cached ? ' (saved)' : ''}` : t.note)).join('. ') + '.')];
+  const rows = Object.keys(RICH).filter((f) => e.data[f]).map((f) => line(RICH[f][0], RICH[f][1], [/linkedin|website/.test(f) ? link(e.data[f]) : e.data[f], el('span', { className: 'from' }, e.from[f])], copyBtn(RICH[f][1], e.data[f])));
+  return [rows.length ? el('dl', { className: 'lns' }, rows) : el('p', {}, 'No match in the services you use.'), el('p', { className: 'dim' }, e.tried.map((t) => t.name + ': ' + (t.fields ? `${t.fields} ${t.fields === 1 ? 'detail' : 'details'}${t.cached ? ' (saved)' : ''}` : t.note)).join('. ') + '.')];
 }
-function actionButton(ui, b, onAction, d) {
-  const name = b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Draft message' : BUILTIN[b.id]) || 'Button', c = buttonColour(ui, b);
-  const n = el('button', { className: 'act', title: name, onclick: (e) => onAction?.(b, e.currentTarget), disabled: (b.id === 'whatsapp' && d && !d.mobile) || (b.id === 'email' && d && !d.clientEmail) }, name);
-  n.style.setProperty('--b', c); n.style.setProperty('--bi', inkOn(c)); return n;
+const ACT_ICON = { save: 'save', reply: 'reply', whatsapp: 'whatsapp', refresh: 'refresh', enrich: 'enrich', email: 'mail', summary: 'summary', ai: 'ai', link: 'link', copy: 'copy' };
+const SHORT = { save: 'Save lead', reply: 'Reply', whatsapp: 'WhatsApp', refresh: 'Refresh', enrich: 'Enrich', email: 'Email', summary: 'Copy all' };
+// Stays at the bottom of the panel while you read. The first button is the main one.
+function dock(ui, onAction, d) {
+  const list = ui.buttons.filter((b) => b.on); if (!list.length) return '';
+  return el('section', { className: 'dock', 'aria-label': 'Actions' }, list.map((b, i) => {
+    const full = b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Draft message' : BUILTIN[b.id]) || 'Button', c = buttonColour(ui, b);
+    const n = el('button', { className: 'act' + (i ? '' : ' main'), title: full, 'aria-label': full, onclick: (e) => onAction?.(b, e.currentTarget), disabled: (b.id === 'whatsapp' && d && !d.mobile) || (b.id === 'email' && d && !d.clientEmail) }, icon(ACT_ICON[b.id] || ACT_ICON[b.kind] || 'lightning', i ? 21 : 18), el('span', {}, i ? b.name || (b.id === 'reply' && d?.mode === 'outbound' ? 'Message' : SHORT[b.id]) || full : full));
+    n.style.setProperty('--b', c); n.style.setProperty('--bi', inkOn(c)); n.style.setProperty('--bt', readable(c, ui.colours.card || THEMES[ui.theme].card, 3)); return n;
+  }));
 }
 
 // ---------- first run: one key, one email ----------
@@ -183,13 +196,13 @@ async function signInForm(box, onDone) {
   }
   let hasKeyNow = hasKey;
   box.replaceChildren(el('form', { className: 'signin', onsubmit: (e) => { e.preventDefault(); run(); } },
-    el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, hasKey ? 'Sign in to SarvāLens' : 'Set up SarvāLens'),
+    el('img', { src: 'logo.svg', alt: '', width: 52, height: 52 }), el('h1', {}, hasKey ? 'Sign in to SarvāLens' : 'Set up SarvāLens'), hasKey ? '' : el('p', { className: 'under' }, 'Two answers, and the rest happens by itself.'),
     hasKey ? '' : step('1', 'Add your AI key', pickF, how, get, keyF, el('p', { className: 'dim' }, 'One is enough. If you have a .env file, you can paste all of it.')),
-    step(hasKey ? '1' : '2', 'Say who you are', el('p', {}, 'SarvāLens finds your company from your email address, then learns what you sell and who buys it.'), mailF, siteF, nameF), msg, go,
-    el('p', { className: 'dim' }, 'Chrome will ask if SarvāLens may read websites. That lets it look up company sites. The page you’re on is read only when you press Analyse. If you choose Deny, it still works, with less company detail.')));
+    step(hasKey ? '1' : '2', 'Say who you are', el('p', {}, 'Your company profile and ideal customer are prepared for you from this address.'), mailF, siteF, nameF), msg, go,
+    el('p', { className: 'dim' }, 'With the panel open, SarvāLens works by itself on emails, LinkedIn profiles and company websites you open, and sends their text to your AI service. You can switch this off with Auto at the top of the panel. Chrome will ask if it may read websites. If you choose Deny, it still works, with less company detail.')));
 }
 async function buildProgress(what, replace, onDone) {
-  const list = el('ul', { className: 'progress' }), wrap = el('div', { className: 'signin' }, el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, what === 'icp' ? 'Preparing your ICP' : 'Researching your company'), list);
+  const list = el('ul', { className: 'progress' }), wrap = el('div', { className: 'signin' }, el('img', { src: 'logo.svg', alt: '', width: 52, height: 52 }), el('h1', {}, what === 'icp' ? 'Preparing your ICP' : 'Researching your company'), list);
   (async () => {
     let end = null;
     try {

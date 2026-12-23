@@ -12,13 +12,13 @@ Everything needed to publish SarvāLens on the Chrome Web Store, where people in
 - **Summary:** Turns any email, LinkedIn profile or company website into a researched, scored sales lead.
 - **Category:** Workflow & Planning
 - **Language:** English
-- **Pictures:** `overview.png`, `inbound-outbound.png`, `icp.png`, `enrichment.png`, `themes.png`. Small tile: `tile.png`
+- **Pictures:** `overview.png`, `inbound-outbound.png`, `icp.png`, `keys.png`, `themes.png`. Small tile: `tile.png`
 
 **Description**
 
 > See the whole lead, right beside your inbox.
 >
-> Open an email, a LinkedIn profile or a company website and press Analyse. SarvāLens tells you who they are, what they need, how well they fit your ideal customer, and what to do next.
+> Open an email, a LinkedIn profile or a company website and SarvāLens tells you who they are, what they need, how well they fit your ideal customer, and what to do next.
 >
 > • Adjusts to inbound enquiries and outbound prospects
 > • Researches your company from your work email and prepares an ideal customer profile you can edit
@@ -41,9 +41,9 @@ Everything needed to publish SarvāLens on the Chrome Web Store, where people in
 | Permission | Why it is needed |
 |---|---|
 | sidePanel | Shows the results beside the page |
-| activeTab, scripting | Read the open page when the user presses Analyse |
+| activeTab, scripting | Read the open page while the panel is open (automatic mode can be switched off) |
 | storage, unlimitedStorage | Keep keys, leads and settings on the user's computer |
 | identity, identity.email | Fill in the user's email address at sign-in |
-| mail.google.com, googleusercontent.com, outlook, linkedin.com | Read the open email, its attachments or the open profile when the user presses Analyse |
+| mail.google.com, googleusercontent.com, outlook, linkedin.com | Read the open email, its attachments or the open profile while the panel is open (automatic mode can be switched off) |
 | Groq, Gemini, Mistral, Cohere, Hugging Face, Cloudflare and Tavily addresses | Send requests to the AI and search services with the user's own key |
 | All websites (optional, asked during setup) | Read public pages of the company being researched, and reach other services the user adds a key for |

@@ -1,4 +1,4 @@
-// Runs in the open tab only when you press Analyse. Returns what is visible on that page.
+// Runs in the open tab. Returns what is visible on that page. Nothing on the page is changed.
 (async () => {
   const clean = (s) => (s || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ').replace(/\n\s*\n\s*\n+/g, '\n\n').trim();
   const visible = (el) => el && el.getClientRects().length > 0;
@@ -8,7 +8,7 @@
   if (host === 'mail.google.com') {
     const bodies = [...document.querySelectorAll('div.a3s')].filter(visible);
     const body = bodies[bodies.length - 1];
-    if (!body) return { error: 'Open an email first, then press Analyse.' };
+    if (!body) return { error: 'Open an email first.' };
     const card = body.closest('.adn') || document;
     const from = card.querySelector('.gD[email]') || [...document.querySelectorAll('.gD[email]')].pop();
     const files = [...card.querySelectorAll('[download_url]')].map((el) => {
@@ -23,7 +23,7 @@
   if (/^outlook\./.test(host)) {
     const bodies = [...document.querySelectorAll('[aria-label="Message body"], [id^="UniqueMessageBody"]')].filter(visible);
     const body = bodies[bodies.length - 1];
-    if (!body) return { error: 'Open an email first, then press Analyse.' };
+    if (!body) return { error: 'Open an email first.' };
     const pane = body.closest('[role="main"]') || document.body;
     const sender = pane.innerText.match(/([^\n<]{0,60})<([\w.+-]+@[\w.-]+\w)>/);
     return { kind: 'email', app: 'Outlook', title: clean(pane.querySelector('[role="heading"]')?.innerText), text: clean(body.innerText),
@@ -36,7 +36,7 @@
     // LinkedIn loads work experience only when you scroll, so scroll briefly and go back to where you were.
     const box = main.scrollHeight > main.clientHeight + 50 ? main : document.scrollingElement;
     const was = box.scrollTop;
-    for (let i = 0; i < 6 && !/\nExperience\n/.test(main.innerText); i++) { box.scrollTop += 900; await new Promise((r) => setTimeout(r, 250)); }
+    for (let i = 0; !globalThis.sarvaQuiet && i < 6 && !/\nExperience\n/.test(main.innerText); i++) { box.scrollTop += 900; await new Promise((r) => setTimeout(r, 250)); }
     const all = clean(main.innerText);
     box.scrollTop = was;
     const part = (h, n) => { const i = all.indexOf('\n' + h + '\n'); return i < 0 ? '' : all.slice(i, i + n); };

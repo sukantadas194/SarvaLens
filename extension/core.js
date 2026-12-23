@@ -18,28 +18,33 @@ const Core = (() => {
   const hasAi = (k) => AI.some((a) => k[a.key]);
   const KEY_NAMES = [...AI.map((a) => a.key), 'CLOUDFLARE_ACCOUNT_ID', 'TAVILY_API_KEY', 'SERPER_API_KEY', 'APOLLO_API_KEY', 'LUSHA_API_KEY', 'SELLING_API_KEY', 'HUNTER_API_KEY', 'PDL_API_KEY', 'PROSPEO_API_KEY', 'ROCKETREACH_API_KEY', 'CONTACTOUT_API_KEY'];
   const keys = () => get('keys', {});
-  const geminiKeys = (k) => (k.GEMINI_API_KEYS || '').split(',').map((x) => x.trim()).filter(Boolean);
-  const saveKeys = (found) => inOrder(async () => {
-    const k = await keys();
-    for (const [n, v] of Object.entries(found)) { const x = String(v).trim(); if (!/^[\x21-\x7e]{0,2000}$/.test(x)) throw new Error('That doesn’t look like an API key.'); if (x) k[n] = x; else delete k[n]; }
-    await set('keys', k); paused.clear();
+  // Every service can hold several keys, saved as a comma-separated list.
+  const listOf = (v) => (v || '').split(',').map((x) => x.trim()).filter(Boolean);
+  const keysFor = (k, name) => name === 'CLOUDFLARE_API_TOKEN' ? listOf(k[name]).map((x) => x.includes(':') || !k.CLOUDFLARE_ACCOUNT_ID ? x : k.CLOUDFLARE_ACCOUNT_ID + ':' + x) : listOf(k[name]);
+  const tail = (x) => x.slice(-4);
+  const addKeys = (found) => inOrder(async () => {
+    const k = await keys(), fresh = [];
+    for (const [n, v] of Object.entries(found)) for (const x of listOf(v)) { if (!/^[\x21-\x7e]{1,2000}$/.test(x)) throw new Error('That doesn’t look like an API key.'); const have = listOf(k[n]); if (!have.includes(x)) { k[n] = [...have, x].join(','); fresh.push([n, x]); } }
+    await set('keys', k); paused.clear(); return fresh;
   });
+  const dropKeys = (list) => inOrder(async () => { const k = await keys(); for (const [n, x] of list) { const left = listOf(k[n]).filter((y) => y !== x); if (left.length) k[n] = left.join(','); else delete k[n]; } await set('keys', k); paused.clear(); });
   // Understands a pasted key, several keys, or a whole .env file.
   // A key without a known look belongs to the service chosen on screen.
   function readKeys(text, chosen) {
-    const out = {};
+    const out = {}, put = (n, v) => { out[n] = uniq([...listOf(out[n]), ...listOf(v)]).join(','); };
     for (const raw of String(text).split(/\r?\n/)) {
       const m = raw.match(/^\s*(?:export\s+)?([A-Z_]+)\s*=\s*(.*?)\s*$/);
-      if (m) { const v = m[2].replace(/^(["'])(.*)\1$/, '$2'); if (KEY_NAMES.includes(m[1]) && v) out[m[1]] = v; continue; }
+      if (m) { const v = m[2].replace(/^(["'])(.*)\1$/, '$2'); if (KEY_NAMES.includes(m[1]) && v) put(m[1], v); continue; }
       for (const t of raw.split(/[\s,;]+/)) {
-        if (/^gsk_\w{8,}/.test(t)) out.GROQ_API_KEY = t;
-        else if (/^(AIza|AQ\.)[\w.-]{8,}/.test(t)) out.GEMINI_API_KEYS = [out.GEMINI_API_KEYS, t].filter(Boolean).join(',');
-        else if (/^tvly-[\w-]{6,}/.test(t)) out.TAVILY_API_KEY = t;
-        else if (/^hf_\w{8,}/.test(t)) out.HF_TOKEN = t;
+        if (/^gsk_\w{8,}/.test(t)) put('GROQ_API_KEY', t);
+        else if (/^(AIza|AQ\.)[\w.-]{8,}/.test(t)) put('GEMINI_API_KEYS', t);
+        else if (/^tvly-[\w-]{6,}/.test(t)) put('TAVILY_API_KEY', t);
+        else if (/^hf_\w{8,}/.test(t)) put('HF_TOKEN', t);
         else if (chosen === 'CLOUDFLARE_API_TOKEN' && /^[0-9a-f]{32}$/.test(t)) out.CLOUDFLARE_ACCOUNT_ID = t;
-        else if (KEY_NAMES.includes(chosen) && !/^(GROQ|GEMINI|TAVILY|HF)_/.test(chosen) && /^[\w.-]{12,}$/.test(t)) out[chosen] = t;
+        else if (KEY_NAMES.includes(chosen) && !/^(GROQ|GEMINI|TAVILY|HF)_/.test(chosen) && /^[\w.-]{12,}$/.test(t)) put(chosen, t);
       }
     }
+    if (out.CLOUDFLARE_ACCOUNT_ID) { if (out.CLOUDFLARE_API_TOKEN) { out.CLOUDFLARE_API_TOKEN = listOf(out.CLOUDFLARE_API_TOKEN).map((t) => t.includes(':') ? t : out.CLOUDFLARE_ACCOUNT_ID + ':' + t).join(','); } delete out.CLOUDFLARE_ACCOUNT_ID; }
     return out;
   }
 
@@ -47,8 +52,10 @@ const Core = (() => {
   const day = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
   async function hash(v) { const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(JSON.stringify(v))); return [...new Uint8Array(b)].map((x) => x.toString(16).padStart(2, '0')).join(''); }
   async function cacheGet(key, ttl) { const c = await get('cache:' + key); return c && c.at > Date.now() - ttl ? c.value : null; }
+  const KEEP = /^(seen|sources|company):/; // what SarvāLens found out stays until you refresh or erase it
   const cachePut = (key, value) => inOrder(async () => {
-    const index = await get('cacheIndex', {}), old = Object.keys(index).filter((k) => index[k] < Date.now() - 7 * DAY);
+    const index = await get('cacheIndex', {}), old = Object.keys(index).filter((k) => !KEEP.test(k) && index[k] < Date.now() - 7 * DAY);
+    if (Object.keys(index).length > 4000) old.push(...Object.keys(index).sort((a, b) => index[a] - index[b]).slice(0, 500));
     old.forEach((k) => delete index[k]); index[key] = Date.now();
     await chrome.storage.local.set({ ['cache:' + key]: { at: Date.now(), value }, cacheIndex: index });
     if (old.length) await chrome.storage.local.remove(old.map((k) => 'cache:' + k));
@@ -167,31 +174,35 @@ const Core = (() => {
     open: (url, model, key, more = {}) => async (prompt, json) => [await post(url, { model, messages: [{ role: 'user', content: prompt }], temperature: .1, max_tokens: 4000, ...more, ...(json && url.includes('mistral') ? { response_format: { type: 'json_object' } } : {}) }, { Authorization: 'Bearer ' + key }, 40000), (d) => { const t = d.choices[0].message.content; return Array.isArray(t) ? t.map((x) => x.text || '').join('') : t; }],
     cohere: (model, key) => async (prompt, json) => [await post('https://api.cohere.com/v2/chat', { model, messages: [{ role: 'user', content: prompt }], temperature: .1, ...(json ? { response_format: { type: 'json_object' } } : {}) }, { Authorization: 'Bearer ' + key }, 40000), (d) => d.message.content.map((c) => c.text || '').join('')],
   };
+  let turn = 0; // takes keys in turn, so several free keys share the work
   function routes(k, prefer, files, big) {
-    const out = [];
-    if (k.GROQ_API_KEY && !files) for (const m of ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'].sort((a, b) => (b === prefer) - (a === prefer))) out.push([m, 'groq:' + m, ask1.groq(m, k.GROQ_API_KEY)]);
-    for (const m of ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite']) geminiKeys(k).forEach((key, i) => out.push([m, `gemini${i + 1}:${m}`, ask1.gemini(m, key)]));
-    if (k.COHERE_API_KEY && !files) out.push(['command-a-03-2025', 'cohere', ask1.cohere('command-a-03-2025', k.COHERE_API_KEY)]);
-    if (k.MISTRAL_API_KEY && !files) out.push(['mistral-small-latest', 'mistral', ask1.open('https://api.mistral.ai/v1/chat/completions', 'mistral-small-latest', k.MISTRAL_API_KEY)]);
-    if (k.HF_TOKEN && !files) out.push(['openai/gpt-oss-120b', 'hf', ask1.open('https://router.huggingface.co/v1/chat/completions', 'openai/gpt-oss-120b', k.HF_TOKEN, { reasoning_effort: 'low' })]);
-    if (k.CLOUDFLARE_API_TOKEN && k.CLOUDFLARE_ACCOUNT_ID && !files) out.push(['@cf/openai/gpt-oss-120b', 'cloudflare', ask1.open(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(k.CLOUDFLARE_ACCOUNT_ID)}/ai/v1/chat/completions`, '@cf/openai/gpt-oss-120b', k.CLOUDFLARE_API_TOKEN)]);
+    const out = [], add = (service, name, models, make) => { const list = keysFor(k, name).map((key, i) => [key, i]), n = list.length ? turn % list.length : 0; for (const m of models) for (const [key, i] of [...list.slice(n), ...list.slice(0, n)]) out.push([m, `${service}#${i}:${m}`, make(m, key)]); };
+    turn++;
+    if (!files) add('groq', 'GROQ_API_KEY', ['openai/gpt-oss-120b', 'qwen/qwen3.8-27b', 'openai/gpt-oss-20b'].sort((a, b) => (b === prefer) - (a === prefer)), ask1.groq);
+    add('gemini', 'GEMINI_API_KEYS', ['gemini-3.1-flash-lite', 'gemini-3.5-flash-lite'], ask1.gemini);
+    if (!files) {
+      add('cohere', 'COHERE_API_KEY', ['command-a-03-2025'], ask1.cohere);
+      add('mistral', 'MISTRAL_API_KEY', ['mistral-small-latest'], (m, key) => ask1.open('https://api.mistral.ai/v1/chat/completions', m, key));
+      add('hf', 'HF_TOKEN', ['openai/gpt-oss-120b'], (m, key) => ask1.open('https://router.huggingface.co/v1/chat/completions', m, key, { reasoning_effort: 'low' }));
+      add('cloudflare', 'CLOUDFLARE_API_TOKEN', ['@cf/openai/gpt-oss-120b'], (m, key) => { const [id, token] = key.split(':'); return ask1.open(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(id)}/ai/v1/chat/completions`, m, token); });
+    }
     if (big) out.sort((a, b) => b[1].startsWith('gemini') - a[1].startsWith('gemini')); // most room for long research first
     return out.filter((r) => (paused.get(r[1]) || 0) < Date.now() && (paused.get(r[1].split(':')[0]) || 0) < Date.now());
   }
   async function tryRoute([name, id, fn], prompt, json, files) {
-    const service = id.split(':')[0], t = performance.now(); let r, read;
+    const keyId = id.split(':')[0], service = keyId.split('#')[0], t = performance.now(); let r, read;
     try { [r, read] = await fn(prompt, json, files); } catch (e) { count(service, false, 0); throw new AIError(service + (e.name === 'TimeoutError' ? ' took too long' : ' could not be reached')); }
     if (r.headers.get('x-ratelimit-limit-requests')) limits[id] = [+r.headers.get('x-ratelimit-remaining-requests'), +r.headers.get('x-ratelimit-limit-requests')];
     count(service, r.ok, performance.now() - t);
     if (!r.ok) {
       const bad = [401, 402, 403].includes(r.status) || (await r.text()).includes('API key not valid');
-      paused.set(bad ? service : id, Date.now() + (bad ? 3600e3 : 60e3));
-      problem[service] = bad ? 'Key not accepted' : r.status === 413 ? 'Too long for this plan' : [429, 503].includes(r.status) ? 'Busy, retrying in a minute' : 'Error ' + r.status;
-      throw new AIError(service + ': ' + problem[service].toLowerCase());
+      paused.set(bad ? keyId : id, Date.now() + (bad ? 3600e3 : 60e3));
+      problem[keyId] = bad ? 'Key not accepted' : r.status === 413 ? 'Too long for this plan' : [429, 503].includes(r.status) ? 'Busy, retrying in a minute' : 'Error ' + r.status;
+      throw new AIError(service + ': ' + problem[keyId].toLowerCase());
     }
     let text; try { text = (read(await r.json()) || '').trim(); } catch { text = ''; }
     if (!text) throw new AIError(service + ' gave no answer');
-    delete problem[service];
+    delete problem[keyId];
     if (!json) return [text, name];
     try { const o = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); if (o && typeof o === 'object') return [o, name]; } catch { /* handled below */ }
     throw new AIError(service + ' gave an unreadable answer');
@@ -226,9 +237,10 @@ const Core = (() => {
   function htmlText(html, url) {
     const doc = new DOMParser().parseFromString(html, 'text/html'), title = clean(doc.title || '') || url;
     const links = [...doc.querySelectorAll('a[href]')].map((a) => { try { return new URL(a.getAttribute('href'), url).href; } catch { return ''; } }).filter(Boolean);
+    const mark = doc.querySelector('link[rel~="apple-touch-icon"]') || [...doc.querySelectorAll('link[rel~="icon"]')].pop(); let icon = ''; try { icon = new URL(mark?.getAttribute('href') || '/favicon.ico', url).href; } catch { /* no logo */ }
     doc.querySelectorAll('script,style,noscript,svg,template').forEach((n) => n.remove());
     const parts = [], w = doc.createTreeWalker(doc.documentElement, 4); while (w.nextNode()) parts.push(w.currentNode.data);
-    return { title, url, text: clean(parts.join('\n')), links };
+    return { title, url, text: clean(parts.join('\n')), links, icon };
   }
   async function page(url) {
     if (!isPublic(url)) return null;
@@ -238,13 +250,18 @@ const Core = (() => {
       return htmlText((await r.text()).slice(0, 1.5e6), r.url);
     } catch { return null; }
   }
+  // The company's own small logo, kept as part of the result so nothing is loaded from their site later.
+  async function logoOf(url) {
+    if (!isPublic(url)) return '';
+    try { const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(4000) }), type = (r.headers.get('content-type') || '').split(';')[0]; if (!r.ok || !/^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|svg\+xml|gif)$/.test(type)) return ''; const b = new Uint8Array(await r.arrayBuffer()); if (b.length < 70 || b.length > 80000) return ''; let t = ''; for (const x of b) t += String.fromCharCode(x); return `data:${type};base64,${btoa(t)}`; } catch { return ''; }
+  }
   async function site(domain, want = /contact|about/i, limit = 2) {
     const home = await page(`https://${domain}/`) || await page(`https://www.${domain}/`); if (!home) return [];
     const host = new URL(home.url).hostname, path = (u) => new URL(u).pathname;
     const more = uniq(home.links.filter((u) => new URL(u).hostname === host && want.test(path(u))).map((u) => u.split('#')[0])).sort((a, b) => /about|contact/i.test(path(b)) - /about|contact/i.test(path(a)));
     const menu = uniq(more.map((u) => path(u).replace(/[-_/]+/g, ' ').trim())).join(', ').slice(0, 900);
     const rest = (await Promise.all(more.slice(0, limit).map(page))).filter(Boolean).map((p) => ({ ...p, text: p.text.slice(0, 1800) + '\n' + p.text.slice(-600) }));
-    return [{ ...home, text: (limit > 2 ? `Pages on this site: ${menu}\n` : '') + home.text.slice(0, 2500) + '\n' + home.text.slice(-900) }, ...rest];
+    return [{ ...home, logo: home.icon ? await logoOf(home.icon) : '', text: (limit > 2 ? `Pages on this site: ${menu}\n` : '') + home.text.slice(0, 2500) + '\n' + home.text.slice(-900) }, ...rest];
   }
   // A search key gives the best results. Without one, the AI service's own web search is used.
   function webResults(x, out = []) {
@@ -253,17 +270,17 @@ const Core = (() => {
     return out.slice(0, 6);
   }
   const searchers = [
-    ['tavily', (k) => k.TAVILY_API_KEY, async (q, key) => { const r = await post('https://api.tavily.com/search', { query: q, max_results: 6, search_depth: 'basic' }, { Authorization: 'Bearer ' + key }, 8000); return [r, (d) => (d.results || []).map((x) => ({ title: x.title || '', url: x.url || '', text: (x.content || '').slice(0, 900) }))]; }],
-    ['serper', (k) => k.SERPER_API_KEY, async (q, key) => { const r = await post('https://google.serper.dev/search', { q }, { 'X-API-KEY': key }, 8000); return [r, (d) => [...(d.knowledgeGraph ? [{ title: d.knowledgeGraph.title || '', url: d.knowledgeGraph.website || '', text: JSON.stringify(d.knowledgeGraph.attributes || {}) + ' ' + (d.knowledgeGraph.description || '') }] : []), ...(d.organic || []).slice(0, 6).map((x) => ({ title: x.title || '', url: x.link || '', text: x.snippet || '' }))]]; }],
-    ['groq', (k) => k.GROQ_API_KEY, async (q, key) => { const r = await post('https://api.groq.com/openai/v1/chat/completions', { model: 'openai/gpt-oss-20b', messages: [{ role: 'user', content: 'Search the web once, then list only the facts you found, copied exactly, for: ' + q }], tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low', max_completion_tokens: 1200 }, { Authorization: 'Bearer ' + key }, 12000); return [r, (d) => { const m = d.choices?.[0]?.message || {}, found = webResults(m.executed_tools); return found.length ? found : m.content ? [{ title: 'Groq web search', url: '', text: m.content.slice(0, 1500), summary: true }] : []; }]; }],
-    ['gemini1', (k) => geminiKeys(k)[0], async (q, key) => { const r = await post('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', { contents: [{ parts: [{ text: 'Search the web and list the facts you find, copied exactly, for: ' + q }] }], tools: [{ google_search: {} }] }, { 'x-goog-api-key': key }, 20000); return [r, (d) => { const c = d.candidates?.[0], web = c?.groundingMetadata?.groundingChunks?.map((x) => x.web).filter(Boolean) || [], text = (c?.content?.parts || []).map((p) => p.text || '').join(' '); return web.length && text ? [{ title: 'Google Search: ' + uniq(web.map((x) => x.title)).slice(0, 3).join(', '), url: web[0].uri, text: text.slice(0, 1500), summary: true }] : []; }]; }],
+    ['tavily', 'TAVILY_API_KEY', async (q, key) => { const r = await post('https://api.tavily.com/search', { query: q, max_results: 6, search_depth: 'basic' }, { Authorization: 'Bearer ' + key }, 8000); return [r, (d) => (d.results || []).map((x) => ({ title: x.title || '', url: x.url || '', text: (x.content || '').slice(0, 900) }))]; }],
+    ['serper', 'SERPER_API_KEY', async (q, key) => { const r = await post('https://google.serper.dev/search', { q }, { 'X-API-KEY': key }, 8000); return [r, (d) => [...(d.knowledgeGraph ? [{ title: d.knowledgeGraph.title || '', url: d.knowledgeGraph.website || '', text: JSON.stringify(d.knowledgeGraph.attributes || {}) + ' ' + (d.knowledgeGraph.description || '') }] : []), ...(d.organic || []).slice(0, 6).map((x) => ({ title: x.title || '', url: x.link || '', text: x.snippet || '' }))]]; }],
+    ['groq', 'GROQ_API_KEY', async (q, key) => { const r = await post('https://api.groq.com/openai/v1/chat/completions', { model: 'openai/gpt-oss-20b', messages: [{ role: 'user', content: 'Search the web once, then list only the facts you found, copied exactly, for: ' + q }], tools: [{ type: 'browser_search' }], tool_choice: 'required', reasoning_effort: 'low', max_completion_tokens: 1200 }, { Authorization: 'Bearer ' + key }, 12000); return [r, (d) => { const m = d.choices?.[0]?.message || {}, found = webResults(m.executed_tools); return found.length ? found : m.content ? [{ title: 'Groq web search', url: '', text: m.content.slice(0, 1500), summary: true }] : []; }]; }],
+    ['gemini', 'GEMINI_API_KEYS', async (q, key) => { const r = await post('https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent', { contents: [{ parts: [{ text: 'Search the web and list the facts you find, copied exactly, for: ' + q }] }], tools: [{ google_search: {} }] }, { 'x-goog-api-key': key }, 20000); return [r, (d) => { const c = d.candidates?.[0], web = c?.groundingMetadata?.groundingChunks?.map((x) => x.web).filter(Boolean) || [], text = (c?.content?.parts || []).map((p) => p.text || '').join(' '); return web.length && text ? [{ title: 'Google Search: ' + uniq(web.map((x) => x.title)).slice(0, 3).join(', '), url: web[0].uri, text: text.slice(0, 1500), summary: true }] : []; }]; }],
   ];
   async function search(q) {
     const k = await keys();
-    for (const [name, key, fn] of searchers) {
-      if (!key(k) || (paused.get('search:' + name) || 0) > Date.now()) continue;
+    for (const [name, keyName, fn] of searchers) for (const [i, key] of keysFor(k, keyName).entries()) {
+      const at = `search:${name}#${i}`; if ((paused.get(at) || 0) > Date.now()) continue;
       const t = performance.now();
-      try { const [r, read] = await fn(q, key(k)); count(name, r.ok, performance.now() - t); if (!r.ok) throw 0; const found = read(await r.json()); if (found.length) return found; } catch { paused.set('search:' + name, Date.now() + 60e3); }
+      try { const [r, read] = await fn(q, key); count(name, r.ok, performance.now() - t); if (!r.ok) throw 0; const found = read(await r.json()); if (found.length) return found; } catch { paused.set(at, Date.now() + 60e3); }
     }
     return [];
   }
@@ -271,7 +288,7 @@ const Core = (() => {
     const k = await keys(), quick = k.TAVILY_API_KEY || k.SERPER_API_KEY; // the AI's own search is slower, so it is asked only once
     const who = name ? `"${name}"` : domain, both = `${name} ${domain}`.trim(), out = new Map();
     const lists = await Promise.all([search(`${quick ? who : both} GSTIN CIN date of incorporation registered address${quick ? '' : ' company size headquarters industry'}`), quick ? search(`${both} company size employees headquarters`) : [], domain ? site(domain) : []]);
-    for (const s of lists.flat()) if (s.text && !out.has(s.url || s.title)) out.set(s.url || s.title, { title: s.title, url: s.url, text: s.text, ...(s.summary ? { summary: true } : {}) });
+    for (const s of lists.flat()) if (s.text && !out.has(s.url || s.title)) out.set(s.url || s.title, { title: s.title, url: s.url, text: s.text, ...(s.logo ? { logo: s.logo } : {}), ...(s.summary ? { summary: true } : {}) });
     return [...out.values()];
   }
 
@@ -328,7 +345,7 @@ const Core = (() => {
       f.founded = fullDate(f.founded); f.gstin = f.gstin.toUpperCase(); if (!gstinOk(f.gstin) || !packed.toUpperCase().includes(f.gstin)) f.gstin = '';
       if (!packed.toLowerCase().includes(f.email.toLowerCase())) f.email = '';
       f.website ||= domain; f.offerings = f.offerings.filter((o) => supported('companyName', o.name, packed));
-      ws = await merge('company', f, replace, { ready: true, sources: sources.filter((s) => s.url).slice(0, 12).map((s) => ({ title: s.title.slice(0, 120), url: s.url })) });
+      ws = await merge('company', f, replace, { ready: true, builtAt: Date.now(), logo: sources.find((s) => s.logo)?.logo || '', sources: sources.filter((s) => s.url).slice(0, 12).map((s) => ({ title: s.title.slice(0, 120), url: s.url })) });
     }
     if (what !== 'company') {
       const c = ws.company, top = c.offerings.slice(0, 3).map((o) => o.name).join(', ') || c.industry || c.description.slice(0, 80);
@@ -424,9 +441,9 @@ const Core = (() => {
     out.recommendedSolution = rs; out.talkingPoints = arr(raw.talkingPoints).slice(0, 3).map((t) => String(t).slice(0, 220));
     return { out, ratings: raw.ratings && typeof raw.ratings === 'object' ? raw.ratings : {}, removed, model };
   }
-  async function companyStep(ws, domain, name, first) {
-    const who = domain || name.toLowerCase(), key = `company:${ws.id}:${ws.rev}:${who}`, hit = await cacheGet(key, 7 * DAY); if (hit) return hit;
-    let found = await cacheGet('sources:' + who, 7 * DAY); if (!found) { found = await companySources(domain, name); if (found.length) await cachePut('sources:' + who, found); }
+  async function companyStep(ws, domain, name, first, again) {
+    const who = domain || name.toLowerCase(), key = `company:${ws.id}:${(await hash(icpText(ws))).slice(0, 12)}:${who}`, hit = again ? null : await cacheGet(key, Infinity); if (hit) return hit;
+    let found = again ? null : await cacheGet('sources:' + who, Infinity); if (!found) { found = await companySources(domain, name); if (found.length) await cachePut('sources:' + who, found); }
     const sources = first ? [first, ...found] : found;
     if (!sources.length) return { profile: { gstVerified: 'Not found', companyName: name, website: domain }, sources: [], removed: [], model: '' };
     const packed = sources.map((s, i) => `[${i + 1}] ${s.title} | ${s.url}\n${s.text.slice(0, sources.length > 8 ? 900 : 1500)}`).join('\n\n').slice(0, 15000);
@@ -439,21 +456,34 @@ const Core = (() => {
     cp.factSources = Object.fromEntries(Object.entries(raw.from && typeof raw.from === 'object' ? raw.from : {}).filter(([f, n]) => Number.isInteger(n) && sources[n - 1]?.url && cp[f]).map(([f, n]) => [f, sources[n - 1].url]));
     const wanted = ['companyName', 'industry', 'headquarters', 'address', 'dateOfIncorporation', 'companySize', 'telephone', 'gstin'], have = wanted.filter((f) => cp[f]).length;
     cp.confidence = `${have >= 6 ? 'High' : have >= 4 ? 'Medium' : 'Low'}, ${have} of ${wanted.length} key facts found`;
+    cp.logo = sources.find((s) => s.logo)?.logo || '';
     const linked = sources.filter((s) => s.url), cited = new Set([...Object.values(cp.factSources), cp.gstSource]), used = linked.filter((s) => cited.has(s.url));
     const out = { ratings: raw.ratings && typeof raw.ratings === 'object' ? raw.ratings : {}, profile: cp, sources: (used.length ? used : linked.slice(0, 3)).map((s) => ({ title: s.title.slice(0, 120), url: s.url })), removed, model };
     await cachePut(key, out); return out;
   }
+  // The same website, profile or email always leads to the same saved result.
+  const keyOf = async (p, ws) => `seen:${ws.id}:${p.mode || 'auto'}:${p.kind}:` + (p.kind === 'website' ? hostOf(p.url || '') : p.kind === 'linkedin' ? hostOf(p.url || '') + new URL(p.url || 'https://x').pathname.replace(/\/$/, '') : (await hash([p.text, p.sender_email])).slice(0, 32));
+  // Websites that are plainly not a sales lead, or private, are never researched by themselves.
+  const NOT_LEADS = /(^|\.)(google|youtube|gmail|facebook|instagram|threads|twitter|x|whatsapp|telegram|discord|reddit|pinterest|tiktok|snapchat|linkedin|github|gitlab|stackoverflow|wikipedia|amazon|flipkart|ebay|myntra|netflix|spotify|hotstar|chatgpt|openai|claude|anthropic|perplexity|groq|mistral|cohere|huggingface|cloudflare|tavily|microsoft|microsoftonline|office|live|outlook|bing|duckduckgo|yahoo|msn|apple|icloud|notion|slack|zoom|canva|figma|dropbox|paypal|stripe|razorpay|paytm|phonepe|naukri|indeed|glassdoor|medium|quora|apollo|lusha|hubspot|salesforce|zoho)\.[a-z.]{2,6}$|(^|\.)(gov|nic|edu|ac|mil)(\.|$)|bank|(^|[.-])(login|signin|accounts?|auth|sso|mail|webmail|admin|app|my|portal|dashboard|console|intranet)\./i;
+  const worthALook = (url, own) => { const h = hostOf(url); return isPublic(url) && h !== own && !h.endsWith('.' + own) && !NOT_LEADS.test(h); };
+  // Every finished result, newest first, so a company or person is never researched twice.
+  const remember = async (d) => {
+    await cachePut(d.key, d);
+    await inOrder(async () => { const row = { key: d.key, kind: d.kind, mode: d.mode, name: d.clientName, role: d.designation, company: d.companyProfile?.companyName || d.companyName, domain: hostOf(d.companyProfile?.website || '') || d.domain, title: d.title, url: d.url, score: d.customerSuitability?.score, promotional: d.promotional === 'YES', at: d.at }; await set('recent', [row, ...(await get('recent', [])).filter((x) => x.key !== d.key)].slice(0, 1000)); });
+  };
   async function* analyze(p) {
     const t0 = performance.now(), ev = (stage, data) => ({ stage, ms: Math.round(performance.now() - t0), data }), ws = await current();
     if (!ws) { yield ev('error', { message: 'Sign in first, so SarvāLens knows what you sell.' }); return; }
+    const pageKey = await keyOf(p, ws);
+    const known = p.fresh ? null : await cacheGet(pageKey, Infinity);
+    if (known) { yield ev('final', { ...known, cached: true }); return; }
+    if (p.kind === 'website' && !p.text) { const pages = await site(hostOf(p.url || '')); p = { ...p, title: p.title || pages[0]?.title, text: pages.map((x) => x.text).join('\n\n') }; } // read from the public site, without your sign-ins
     const w = await prepare(p, ws), { kind, mode, text, facts, domain } = w; let skipped = 0;
-    if (w.files.length && !geminiKeys(await keys()).length) { skipped = w.files.length; w.files = []; }
-    if (text.trim().length < 15 && !w.files.length) { yield ev('error', { message: 'There isn’t enough text on this page to analyse. Open a message, profile or website first.' }); return; }
+    if (w.files.length && !keysFor(await keys(), 'GEMINI_API_KEYS').length) { skipped = w.files.length; w.files = []; }
+    if (text.trim().length < 15 && !w.files.length) { yield ev('error', { message: 'There isn’t enough text here to work with. Open an email, a profile or a company website.' }); return; }
     yield ev('local', { kind, mode, facts, domain });
-    const key = 'result:' + await hash([ws.id, ws.rev, mode, kind, text, facts.email, w.files.map((f) => f.data)]), hit = p.fresh ? null : await cacheGet(key, DAY);
-    if (hit) { yield ev('final', { ...hit, cached: true }); return; }
     try {
-      const start = (d, n) => companyStep(ws, d, n, kind === 'website' ? { title: facts.subject, url: p.url || '', text: text.slice(0, 1500) } : null).then((v) => ({ v }), () => ({ failed: true }));
+      const start = (d, n) => companyStep(ws, d, n, kind === 'website' ? { title: facts.subject, url: p.url || '', text: text.slice(0, 1500) } : null, p.fresh).then((v) => ({ v }), () => ({ failed: true }));
       let company = domain || facts.company ? start(domain, facts.company) : null;
       const { out: lead, ratings, removed, model } = await leadStep(ws, w);
       yield ev('lead', lead);
@@ -461,9 +491,9 @@ const Core = (() => {
       const got = company ? await company : {}, comp = got.v || { profile: { companyName: lead.companyName, gstVerified: 'Not found' }, sources: [], removed: [], model: '', ratings: {} };
       lead.companyName ||= comp.profile.companyName || '';
       yield ev('company', comp.profile);
-      const final = { ...lead, kind, mode, senderEmail: facts.email, url: p.url || '', companyProfile: comp.profile, sources: comp.sources, skippedFiles: skipped, companyFailed: !!got.failed, models: uniq([model, comp.model].filter(Boolean)), removedFacts: uniq([...removed, ...comp.removed]).sort(),
+      const final = { ...lead, key: pageKey, title: facts.subject, domain, at: Date.now(), kind, mode, senderEmail: facts.email, url: p.url || '', companyProfile: comp.profile, sources: comp.sources, skippedFiles: skipped, companyFailed: !!got.failed, models: uniq([model, comp.model].filter(Boolean)), removedFacts: uniq([...removed, ...comp.removed]).sort(),
         customerSuitability: score({ ...ratings, ...pairs([...BY_COMPANY, 'excluded'], (f) => comp.ratings?.[f] ?? 'unknown') }, mode, !!comp.profile.gstin, lead.promotional) };
-      if (!got.failed) await cachePut(key, final);
+      if (!got.failed) await remember(final);
       yield ev('final', { ...final, cached: false });
     } catch (e) { yield ev('error', { message: e instanceof AIError ? e.message : 'The analysis stopped unexpectedly. Please try again.' }); if (!(e instanceof AIError)) console.error(e); }
   }
@@ -507,7 +537,7 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
   }
 
   // ---------- backup ----------
-  const isData = (k) => k === 'leads' || k === 'ui' || k === 'enrich' || k === 'activeWs' || k.startsWith('ws:');
+  const isData = (k) => k === 'leads' || k === 'recent' || k === 'auto' || k.startsWith('cache:seen:') || k === 'ui' || k === 'enrich' || k === 'activeWs' || k.startsWith('ws:');
   const backup = async () => ({ app: 'SarvaLens', version: 3, savedAt: new Date().toISOString(), data: Object.fromEntries(Object.entries(await chrome.storage.local.get(null)).filter(([k]) => isData(k))) }); // keys are never included
   async function restore(text) {
     if (!text.trimStart().startsWith('{')) { const rows = readCsv(text).reverse(); await addLeads(rows); return { leads: rows.length }; }
@@ -518,46 +548,43 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
   }
 
   // ---------- usage and health ----------
-  const checked = {};
-  const services = (k) => [
-    ['groq', 'Groq', 'AI', k.GROQ_API_KEY, 'GROQ_API_KEY', ['https://api.groq.com/openai/v1/models', (x) => ({ Authorization: 'Bearer ' + x })]],
-    ...(geminiKeys(k).length ? geminiKeys(k) : ['']).map((key, i, a) => [`gemini${i + 1}`, a.length > 1 ? `Gemini key ${i + 1}` : 'Gemini', 'AI', key, 'GEMINI_API_KEYS', ['https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', (x) => ({ 'x-goog-api-key': x })]]),
-    ['tavily', 'Tavily', 'Search', k.TAVILY_API_KEY, 'TAVILY_API_KEY', ['https://api.tavily.com/usage', (x) => ({ Authorization: 'Bearer ' + x })]],
-    ['serper', 'Serper', 'Search', k.SERPER_API_KEY, 'SERPER_API_KEY', ['https://google.serper.dev/account', (x) => ({ 'X-API-KEY': x })]],
-    ['cohere', 'Cohere', 'AI', k.COHERE_API_KEY, 'COHERE_API_KEY', ['https://api.cohere.com/v1/models?page_size=1', (x) => ({ Authorization: 'Bearer ' + x })]],
-    ['mistral', 'Mistral', 'AI', k.MISTRAL_API_KEY, 'MISTRAL_API_KEY', ['https://api.mistral.ai/v1/models', (x) => ({ Authorization: 'Bearer ' + x })]],
-    ['hf', 'Hugging Face', 'AI', k.HF_TOKEN, 'HF_TOKEN', ['https://huggingface.co/api/whoami-v2', (x) => ({ Authorization: 'Bearer ' + x })]],
-    ['cloudflare', 'Cloudflare', 'AI', k.CLOUDFLARE_API_TOKEN, 'CLOUDFLARE_API_TOKEN', [`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(k.CLOUDFLARE_ACCOUNT_ID || 'missing')}/ai/models/search?per_page=1`, (x) => ({ Authorization: 'Bearer ' + x })]]];
+  const checked = {}, bearer = (x) => ({ Authorization: 'Bearer ' + x });
+  const SERVICES = [
+    ['groq', 'GROQ_API_KEY', () => 'https://api.groq.com/openai/v1/models', bearer], ['gemini', 'GEMINI_API_KEYS', () => 'https://generativelanguage.googleapis.com/v1beta/models?pageSize=1', (x) => ({ 'x-goog-api-key': x })],
+    ['mistral', 'MISTRAL_API_KEY', () => 'https://api.mistral.ai/v1/models', bearer], ['cohere', 'COHERE_API_KEY', () => 'https://api.cohere.com/v1/models?page_size=1', bearer], ['hf', 'HF_TOKEN', () => 'https://huggingface.co/api/whoami-v2', bearer],
+    ['cloudflare', 'CLOUDFLARE_API_TOKEN', (x) => `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(x.split(':')[0])}/ai/models/search?per_page=1`, (x) => bearer(x.split(':')[1])],
+    ['tavily', 'TAVILY_API_KEY', () => 'https://api.tavily.com/usage', bearer], ['serper', 'SERPER_API_KEY', () => 'https://google.serper.dev/account', (x) => ({ 'X-API-KEY': x })]];
+  const SEARCH = [{ name: 'Tavily', key: 'TAVILY_API_KEY', url: 'https://app.tavily.com', what: 'Better company research' }, { name: 'Serper', key: 'SERPER_API_KEY', url: 'https://serper.dev/api-keys', what: 'Backup company research' }];
   const probe = async (url, headers) => { try { return await fetch(url, { headers, credentials: 'omit', signal: AbortSignal.timeout(8000) }); } catch { return null; } };
-  async function health(check, only) {
-    const k = await keys(), all = services(k);
-    if (check) await Promise.all(all.filter((s) => s[3] && (!only || only.includes(s[4]))).map(async ([id, , , key, , [url, h]]) => {
-      const r = await probe(url, h(key)); let quota = null;
-      if (r?.ok) try { const d = await r.json(), a = d.account || {}, y = d.key || {}; if (id === 'tavily') { const [u, l] = a.plan_limit ? [a.plan_usage, a.plan_limit] : [y.usage, y.limit]; if (u != null && l) quota = { used: u, limit: l, unit: 'credits this month' }; } if (id === 'serper' && d.balance != null) quota = { left: d.balance, unit: 'credits left' }; } catch { /* no quota shared */ }
-      checked[id] = { ok: !!r?.ok, quota, why: !r ? 'Could not connect' : r.ok ? '' : [400, 401, 403].includes(r.status) ? 'Key not accepted' : 'Error ' + r.status };
-    }));
-    const used = await usage(), rows = all.map(([id, name, kind, key, keyName]) => {
-      const c = checked[id], busy = problem[id] && [...paused].some(([p, t]) => p.split(':')[0] === id && t > Date.now()) ? problem[id] : '', left = id === 'groq' ? Object.keys(limits).filter((r) => r.startsWith('groq:')).map((r) => limits[r]) : [];
-      return { id, name, kind, keyName, why: busy || c?.why || '', state: !key ? 'missing' : busy || (c && !c.ok) ? 'problem' : c || used[id]?.month ? 'working' : 'unchecked', quota: left.length ? { used: sum(left.map(([a, b]) => b - a)), limit: sum(left.map((x) => x[1])), unit: 'requests today, all models' } : c?.quota || null, ...none, ...used[id] };
-    });
-    return { services: rows, sheet: !!(await get('sheet', {})).url, leads: (await get('leads', [])).length, cached: Object.keys(await get('cacheIndex', {})).length, kb: Math.round(await chrome.storage.local.getBytesInUse(null) / 1024), sites: await chrome.permissions.contains({ origins: ['https://*/*'] }) };
+  async function checkKey([id, , url, h], key) {
+    const r = await probe(url(key), h(key)); let quota = null;
+    if (r?.ok) try { const d = await r.json(), a = d.account || {}, y = d.key || {}; if (id === 'tavily') { const [u, l] = a.plan_limit ? [a.plan_usage, a.plan_limit] : [y.usage, y.limit]; if (u != null && l) quota = { used: u, limit: l, unit: 'credits this month' }; } if (id === 'serper' && d.balance != null) quota = { left: d.balance, unit: 'credits left' }; } catch { /* no quota shared */ }
+    return checked[key] = { ok: !!r?.ok, quota, why: !r ? 'Could not connect' : r.ok ? '' : [400, 401, 403].includes(r.status) ? 'Key not accepted' : 'Error ' + r.status };
+  }
+  async function health(check) {
+    const k = await keys(); if (check) await Promise.all(SERVICES.flatMap((s) => keysFor(k, s[1]).map((key) => checkKey(s, key))));
+    const used = await usage(), info = Object.fromEntries([...AI, ...SEARCH].map((x) => [x.key, x]));
+    const rows = SERVICES.map(([id, keyName]) => ({ id, keyName, name: info[keyName].name, what: info[keyName].what, url: info[keyName].url, kind: AI.includes(info[keyName]) ? 'AI' : 'Search', ...none, ...used[id],
+      keys: keysFor(k, keyName).map((key, i) => { const c = checked[key], at = `${id}#${i}`, busy = [...paused].some(([p, t]) => p.split(':')[0] === at && t > Date.now()) ? problem[at] : '', left = id === 'groq' ? Object.keys(limits).filter((r) => r.startsWith(at + ':')).map((r) => limits[r]) : [];
+        return { tail: tail(key), state: busy || (c && !c.ok) ? 'problem' : c ? 'working' : 'unchecked', why: busy || c?.why || '', quota: left.length ? { used: sum(left.map(([a, b]) => b - a)), limit: sum(left.map((x) => x[1])), unit: 'requests today' } : c?.quota || null }; }) }));
+    return { services: rows, sheet: !!(await get('sheet', {})).url, leads: (await get('leads', [])).length, seen: (await get('recent', [])).length, kb: Math.round(await chrome.storage.local.getBytesInUse(null) / 1024), sites: await chrome.permissions.contains({ origins: ['https://*/*'] }) };
   }
 
   const ROUTES = {
     '/keys/read': async ({ text }) => { const found = readKeys(text); if (!Object.keys(found).length) throw new Error('No key found in that. Copy the whole key and paste it again.'); return { names: Object.keys(found) }; },
     '/keys/paste': async ({ text, chosen }) => {
       const found = readKeys(text, chosen), names = Object.keys(found); if (!names.length) throw new Error('No key found in that. Copy the whole key and paste it again.');
-      if (found.CLOUDFLARE_API_TOKEN && !found.CLOUDFLARE_ACCOUNT_ID && !(await keys()).CLOUDFLARE_ACCOUNT_ID && names.length === 1) throw new Error('Cloudflare also needs your Account ID. Paste both, with a space between them.');
-      await saveKeys(found); const h = await health(true, names), bad = h.services.filter((s) => names.includes(s.keyName) && s.why === 'Key not accepted').map((s) => s.keyName);
-      if (bad.length && bad.length === names.filter((n) => n !== 'CLOUDFLARE_ACCOUNT_ID').length) { await saveKeys(Object.fromEntries(names.map((n) => [n, '']))); throw new Error('That key wasn’t accepted. Copy the whole key and paste it again.'); }
-      return { ...h, saved: names.filter((n) => n !== 'CLOUDFLARE_ACCOUNT_ID').length };
+      if (names.includes('CLOUDFLARE_API_TOKEN') && names.length === 1 && !found.CLOUDFLARE_API_TOKEN.includes(':')) throw new Error('Cloudflare also needs your Account ID. Paste both, with a space between them.');
+      const fresh = await addKeys(found), bad = (await Promise.all(fresh.map(async ([n, x]) => { const s = SERVICES.find((v) => v[1] === n); return s && (await checkKey(s, x)).why === 'Key not accepted' ? [n, x] : null; }))).filter(Boolean);
+      if (bad.length) await dropKeys(bad);
+      if (bad.length && bad.length === fresh.length) throw new Error(bad.length > 1 ? 'None of those keys were accepted.' : 'That key wasn’t accepted. Copy the whole key and paste it again.');
+      return { ...await health(), saved: fresh.length - bad.length, rejected: bad.length };
     },
-    '/keys/save': async ({ service, name, key = '' }) => {
-      const sid = service && (await Enrich.settings()).order.includes(service) ? service : null;
-      if (sid) { await saveKeys({ [Enrich.keyName(sid)]: key }); return { status: await Enrich.status(), check: await Enrich.check(sid) }; }
-      if (!KEY_NAMES.includes(name)) throw new Error('Unknown service.');
-      await saveKeys({ [name]: key }); return health(true, [name]);
-    },
+    '/keys/remove': async ({ name, service, index }) => { const n = service ? Enrich.keyName(service) : name, k = await keys(); await dropKeys([[n, listOf(k[n])[index]]]); return service ? Enrich.status() : health(); },
+    '/enrich/key': async ({ service, key }) => { if (!(await Enrich.settings()).order.includes(service)) throw new Error('Unknown service.'); const list = listOf(String(key).trim().replace(/[\s,;]+/g, ',')); if (!list.length) throw new Error('Paste a key first.'); await addKeys({ [Enrich.keyName(service)]: list.join(',') }); return { status: await Enrich.status(), check: await Enrich.check(service) }; },
+    '/known': async (p) => { const ws = await current(); return ws ? cacheGet(await keyOf(p, ws), Infinity) : null; },
+    '/recent': async () => ({ recent: await get('recent', []) }), '/recent/open': ({ key }) => cacheGet(key, Infinity), '/remember': async (d) => { if (d.key) await remember(d); return {}; },
+    '/recent/clear': () => inOrder(async () => { const all = Object.keys(await chrome.storage.local.get(null)).filter((x) => x.startsWith('cache:')); await chrome.storage.local.remove([...all, 'cacheIndex', 'recent']); return {}; }),
     '/usage': (b) => health(b?.check), '/workspace': async () => { const k = await keys(); return { workspace: await current(), hasKey: hasAi(k) }; },
     '/workspace/signin': async (b) => ({ workspace: await signIn(b) }), '/workspace/signout': async () => { await set('activeWs', ''); return {}; }, '/workspace/save': saveWorkspace,
     '/reply': reply, '/leads/save': saveLead, '/leads/list': async () => ({ leads: await get('leads', []) }), '/leads/csv': leadsCsv,
@@ -566,7 +593,7 @@ DATA: ${JSON.stringify(pairs(['kind', 'mode', 'clientName', 'designation', 'comp
     '/backup': backup, '/restore': ({ text }) => restore(text), '/sheet': async (b) => { if (b && 'url' in b) { if (b.url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(b.url)) throw new Error('Paste the web app address that ends with /exec.'); await set('sheet', { url: b.url, secret: b.secret || (await get('sheet', {})).secret || '' }); } const s = await get('sheet', {}); return { url: s.url || '', hasSecret: !!s.secret }; },
     '/erase': async () => { await chrome.storage.local.clear(); return {}; },
   };
-  return { AI, ROUTES, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, domainOf, hostOf, uniq, ident,
+  return { AI, SEARCH, ROUTES, worthALook, keysFor, listOf, tail, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, domainOf, hostOf, uniq, ident,
     test: { gstinOk, latestMessage, forwardedSender, signature, contacts, supported, fullDate, score, prepare, readKeys, readCsv, attachment, htmlText, RUBRIC, paused, ask, cleanCompany, cleanIcp } };
 })();
 

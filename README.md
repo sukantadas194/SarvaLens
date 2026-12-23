@@ -15,32 +15,30 @@
   <a href="#privacy">Privacy</a>
 </p>
 
-**SarvāLens** is a free Chrome side panel for salespeople. Open an email, a LinkedIn profile or a company website and press Analyse. It tells you who they are, what they need, how well they fit your ideal customer, and what to do next.
+**SarvāLens** is a free Chrome side panel for salespeople. Open an email, a LinkedIn profile or a company website, and it tells you who they are, what they need, how well they fit your ideal customer, and what to do next. [Try the panel on the website](https://sukantadas194.github.io/SarvaLens/).
 
 ![A demo email with the SarvāLens panel open on the right](docs/images/overview.webp)
 
 ## What it does
 
-<table>
-<tr>
-<td width="50%" valign="top"><img src="docs/images/inbound-outbound.webp" alt="Inbound and outbound views side by side"><br><b>Adjusts to inbound and outbound</b><br>An enquiry is scored on fit, revenue and engagement. A prospect is scored on fit and position.</td>
-<td width="50%" valign="top"><img src="docs/images/icp.webp" alt="Ideal customer profile page"><br><b>Knows who you sell to</b><br>Sign in with your work email. SarvāLens researches your company and prepares an ideal customer profile you can edit.</td>
-</tr>
-<tr>
-<td valign="top"><img src="docs/images/enrichment.webp" alt="Enrichment settings with eight services"><br><b>Enriches contacts</b><br>Add your own key for Apollo.io, Lusha, Selling.com, Hunter, People Data Labs, Prospeo, RocketReach or ContactOut, or connect another service.</td>
-<td valign="top"><img src="docs/images/enrichment-result.webp" alt="A lead with enriched details"><br><b>Shows where facts come from</b><br>Company facts link to their source. Facts no source supports are left out.</td>
-</tr>
-<tr>
-<td valign="top"><img src="docs/images/arrangement.webp" alt="Arrangement page with drag handles"><br><b>Fits your way of working</b><br>Drag sections into any order, and add your own buttons.</td>
-<td valign="top"><img src="docs/images/usage.webp" alt="Usage and health page"><br><b>Keeps an eye on usage</b><br>See which keys work, how many calls you made, and what is left when the provider shares it.</td>
-</tr>
-</table>
+- **Works by itself.** Open a page and the research starts. Switch **Auto** off if you'd rather decide each time.
+- **Remembers.** Every person and company is kept in your history, so nobody is researched twice. Press Refresh for a new look.
+- **Prepares your company profile and ideal customer** from your work email. You can edit everything, and your edits are never overwritten.
+- **Adjusts to inbound and outbound.** An enquiry is scored on fit, revenue and engagement. A prospect is scored on fit and position.
+- **Shows where facts come from.** Facts that no source supports are left out.
+- **Uses the AI you choose.** Groq, Gemini, Mistral, Cohere, Hugging Face or Cloudflare, with as many keys as you like for each.
+- **Fills in missing contact details** from Apollo.io, Lusha, Selling.com, Hunter, People Data Labs, Prospeo, RocketReach or ContactOut, with your own keys.
 
-![Five themes: Globe, Midnight, Marigold, Orchid and Graphite](docs/images/themes.webp)
+| | |
+|---|---|
+| ![Inbound and outbound results](docs/images/inbound-outbound.webp) | ![Ideal customer page](docs/images/icp.webp) |
+| ![AI and search keys](docs/images/keys.webp) | ![Arrangement page](docs/images/arrangement.webp) |
+
+![Five themes: Marine, Midnight, Ember, Plum and Graphite](docs/images/themes.webp)
 
 ## Install
 
-It takes a few minutes and needs nothing but Chrome 120 or later.
+It takes a few minutes and needs nothing but Chrome 122 or later.
 
 ![Download the zip, drop it on the Extensions page, paste your AI key](docs/images/install.webp)
 
@@ -48,7 +46,7 @@ It takes a few minutes and needs nothing but Chrome 120 or later.
 2. Type `chrome://extensions` in Chrome's address bar, turn on **Developer mode** at the top right, then drag the zip from your downloads onto the page.
 3. The setup page opens by itself. Choose an AI service, paste its key ([Groq](https://console.groq.com/keys) is free and quick to set up), enter your work email and press **Start**.
 
-That's it. Open an email, a LinkedIn profile or a company website, press **Alt+S**, then press **Analyse**.
+That's it. Open an email, a LinkedIn profile or a company website, and press **Alt+S**.
 
 <details>
 <summary>If the drop doesn't work</summary>
@@ -58,15 +56,17 @@ Unzip the file into a folder you'll keep. On the Extensions page, press **Load u
 </details>
 
 <details>
-<summary>How to update</summary>
+<summary>How to get updates by themselves</summary>
 
-Download the new zip and drop it on the Extensions page again. Your keys, leads and settings stay. Don't press Remove first, because that deletes them.
+Open Settings, **Updates**, press **Choose a folder** and follow the steps. You do this once, and choose **Allow on every visit** when Chrome asks. After that, new versions install when you close the panel.
+
+To update by hand, drop the new zip on the Extensions page. Your keys, leads and settings stay. Don't press Remove first, because that deletes them.
 
 </details>
 
 ### Keys
 
-Use any one AI service. With several, the next one steps in when one is busy. Pick the service on the setup page, or add keys later under Settings, **Usage and health**. You can paste a whole `.env` file in either place.
+Use any one AI service. With several, the next one steps in when one is busy. Pick the service on the setup page, or add keys later under Settings, **AI and search**. You can paste a whole `.env` file in either place.
 
 | AI service | Good to know |
 |---|---|
@@ -81,7 +81,9 @@ A [Tavily](https://app.tavily.com) or [Serper](https://serper.dev/api-keys) key 
 
 ## Privacy
 
-SarvāLens reads a page only when you press Analyse. The text of that page goes to the AI service whose key you added, search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. Your keys, leads and results stay in your browser. There is no SarvāLens server and no tracking.
+With the panel open and **Auto** on, SarvāLens reads the email or LinkedIn profile you have open, and the public website of the company you're visiting. It sends that text to the AI service whose key you added. Search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. It is built to leave banks, government sites, social networks and web apps alone. Switch Auto off to decide each time.
+
+Your keys, leads and results stay in your browser. There is no SarvāLens server and no tracking.
 
 Each service has its own terms. [Groq says](https://console.groq.com/docs/your-data) it doesn't keep requests by default. [Google may use](https://ai.google.dev/gemini-api/docs/pricing) text sent on Gemini's free plan to improve its products, and Mistral may train on free-plan text unless you opt out. Think about that before using them for customer emails.
 
@@ -106,7 +108,8 @@ To try your changes, press **Load unpacked** on the Extensions page and choose t
 | `extension/prompts.js` | Instructions for the AI |
 | `extension/panel.js`, `settings.js`, `ui.js` | The side panel, the settings page and what they share |
 | `apps-script/` | Optional copy of your leads to a Google Sheet |
-| `docs/` | The website and images |
+| `extension/updates.js` | Automatic updates without a store |
+| `docs/` | The website. Run `docs/sync.sh` after changing the panel, because the website shows the real one |
 
 The Python version is still available as [release 2.2](https://github.com/sukantadas194/SarvaLens/releases/tag/v2.2.0).
 
@@ -114,4 +117,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 
 ## License
 
-[MIT](LICENSE). The names of other products belong to their owners, and SarvāLens isn't affiliated with them. The people and companies in the screenshots are made up.
+[MIT](LICENSE). The names of other products belong to their owners, and SarvāLens isn't affiliated with them. The people and companies in the pictures are made up. Icons are by [Phosphor](https://phosphoricons.com) (MIT) and the typeface is [Schibsted Grotesk](https://github.com/schibsted/schibsted-grotesk) (OFL).

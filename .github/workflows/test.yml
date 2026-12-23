@@ -14,4 +14,5 @@ jobs:
         with:
           node-version: 22
       - run: node --test tests/engine.test.js
+      - run: docs/sync.sh && git diff --exit-code docs   # the website shows the current panel
       - run: for f in extension/*.js; do node --check "$f"; done

@@ -7,35 +7,25 @@
 <link rel="stylesheet" href="ui.css">
 </head>
 <body class="surface">
-<header>
-  <img src="logo.svg" alt="" width="28" height="28">
-  <strong>SarvāLens</strong>
-  <button id="nav" class="quiet">Leads</button>
-  <button id="gear" class="iconbtn" aria-label="Settings" title="Settings"></button>
-</header>
+<nav class="tabs2" id="tabs" role="tablist" aria-label="Views" hidden></nav>
 <main id="view-sign" hidden></main>
-<main id="view-lens" hidden>
-  <div class="bar">
-    <div class="where"><span id="where-kind">This page</span><b id="where-title">Ready when you are</b></div>
-    <button id="go" class="primary">Analyse</button>
-  </div>
+<main id="view-lead" hidden>
+  <div class="where"><b id="title">Ready</b><label title="Work by itself on the pages you open">Auto<input type="checkbox" class="switch" role="switch" id="auto"></label></div>
   <div class="seg" id="mode" role="radiogroup" aria-label="Approach"></div>
-  <ol id="steps" class="steps" hidden>
-    <li data-s="local">Read</li><li data-s="lead">Lead</li><li data-s="company">Company</li><li data-s="final">Score</li>
-  </ol>
+  <div id="work" class="work" hidden><i></i></div>
+  <div id="doing" class="say2" role="status" hidden></div>
   <div id="notice" class="notice" role="alert" hidden></div>
-  <section id="welcome" class="welcome">
-    <img src="logo.svg" alt="" width="76" height="76">
-    <h1>See the whole lead</h1>
-    <p>Open an email, a LinkedIn profile or a company website, then press Analyse.</p>
-  </section>
+  <section id="welcome" class="welcome"></section>
   <div id="result" hidden></div>
 </main>
-<main id="view-leads" hidden></main>
+<main id="view-history" class="list" hidden></main>
+<main id="view-saved" class="list" hidden></main>
+<script src="icons.js"></script>
 <script src="prompts.js"></script>
 <script src="core.js"></script>
 <script src="enrich.js"></script>
 <script src="ui.js"></script>
+<script src="updates.js"></script>
 <script src="panel.js"></script>
 </body>
 </html>

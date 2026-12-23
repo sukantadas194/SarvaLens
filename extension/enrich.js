@@ -80,11 +80,11 @@ const Enrich = (() => {
   }
   async function status() {
     const s = await settings(), used = await Core.usage(), k = await Core.keys();
-    return { auto: s.auto, all: s.all, services: s.order.map((id) => { const own = s.custom.find((c) => c.id === id); return { id, name: own ? own.name : SERVICES[id][0], getKey: SERVICES[id]?.[2] || '', canCheck: !!SERVICES[id]?.[3], hasKey: !!k[keyName(id)], on: !s.off.includes(id), ...Core.none, ...used[id], own: own || null }; }) };
+    return { auto: s.auto, all: s.all, services: s.order.map((id) => { const own = s.custom.find((c) => c.id === id); return { id, name: own ? own.name : SERVICES[id][0], getKey: SERVICES[id]?.[2] || '', canCheck: !!SERVICES[id]?.[3], hasKey: !!k[keyName(id)], keys: Core.listOf(k[keyName(id)]).map((x) => ({ tail: Core.tail(x) })), on: !s.off.includes(id), ...Core.none, ...used[id], own: own || null }; }) };
   }
   // Free addresses only. Services without one are checked the first time you enrich a lead.
   async function check(id) {
-    const probe = SERVICES[id]?.[3], k = (await Core.keys())[keyName(id)];
+    const probe = SERVICES[id]?.[3], k = Core.listOf((await Core.keys())[keyName(id)]).at(-1);
     if (!probe || !k) return { ok: null };
     try { const r = await ask(probe[0], { [probe[1]]: k }); return { ok: r.ok && !(id === 'apollo' && (await r.json()).is_logged_in === false) }; } catch { return { ok: null }; }
   }
@@ -94,11 +94,12 @@ const Enrich = (() => {
     return { name: bits.join(' '), first: bits[0] || '', last: bits.length > 1 ? bits.at(-1) : '', email, domain: Core.hostOf(d.companyProfile?.website || Core.domainOf(email) || '.'), company: String(d.companyName || ''), linkedin: /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(page) ? page : '' };
   }
   const WHY = { 400: 'Not enough details to search', 401: 'Key not accepted', 402: 'Out of credits', 403: 'Not included in your plan, or key not accepted', 404: 'No match', 422: 'Not enough details to search', 429: 'Limit reached, try later' };
-  async function one1(id, fn, key, w) {
+  async function one1(id, fn, keys, w) {
     const at = `enrich:${id}:${JSON.stringify(w)}`, hit = await Core.cacheGet(at, 7 * 86400e3); if (hit) return { ...hit, cached: true };
     const t = performance.now(); let raw;
     try {
-      const [r, read] = await fn(key, w); Core.count(id, r.ok || r.status === 404, performance.now() - t);
+      let r, read;
+      for (const key of keys) { [r, read] = await fn(key, w); Core.count(id, r.ok || r.status === 404, performance.now() - t); if (![401, 402, 403, 429].includes(r.status)) break; } // a used-up key hands over to the next one
       if (!r.ok) return { id, found: {}, note: WHY[r.status] || 'Error ' + r.status };
       raw = read(await r.json()) || {};
     } catch (e) { if (e instanceof RangeError) return { id, found: {}, note: e.message }; Core.count(id, false, 0); return { id, found: {}, note: await chrome.permissions.contains({ origins: ['https://*/*'] }) ? 'No usable answer' : 'Chrome needs your permission first. Press Enrich contact and choose Allow' }; }
@@ -111,7 +112,7 @@ const Enrich = (() => {
   // Asks services in your order. Stops once an email and a phone are known, unless you chose to ask all.
   async function run(d) {
     const s = await settings(), w = identity(d), k = await Core.keys(), own = Object.fromEntries(s.custom.map((c) => [c.id, c])), label = (id) => own[id]?.name || SERVICES[id][0];
-    const use = s.order.filter((id) => !s.off.includes(id) && k[keyName(id)]), go = (id) => one1(id, own[id] ? custom(own[id]) : SERVICES[id][1], k[keyName(id)], w);
+    const use = s.order.filter((id) => !s.off.includes(id) && k[keyName(id)]), go = (id) => one1(id, own[id] ? custom(own[id]) : SERVICES[id][1], Core.listOf(k[keyName(id)]), w);
     if (!use.length) throw new Error('Add a key under Settings, Enrichment first.');
     if (!(w.email || w.linkedin || (w.last && (w.domain || w.company)))) throw new Error('Enrichment needs an email, a LinkedIn profile, or a full name with a company.');
     let results = [];
