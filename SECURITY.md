@@ -7,4 +7,4 @@
 - Leads and results stay in `data/` on your computer.
 - To accept only your own copy of the extension, put its ID in `.env` as `SARVALENS_EXTENSION_ID`.
 
-To report a problem privately, use **Security > Report a vulnerability** on this repository.
+To report a problem, open an issue that says you found one, without the details, and a private way to share them will be arranged.
