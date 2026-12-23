@@ -1,7 +1,9 @@
 name: Release
+# Publishes a download whenever the version in extension/manifest.json is new.
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
 permissions:
   contents: write
 jobs:
@@ -9,7 +11,10 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - run: git archive --prefix=SarvaLens/ -o SarvaLens.zip HEAD app.py engine extension apps-script requirements.txt start.bat start.sh .env.example README.md LICENSE
-      - run: gh release create "$GITHUB_REF_NAME" SarvaLens.zip --title "SarvāLens ${GITHUB_REF_NAME#v}" --generate-notes
-        env:
+      - env:
           GH_TOKEN: ${{ github.token }}
+        run: |
+          v=v$(jq -r .version extension/manifest.json)
+          if gh release view "$v" >/dev/null 2>&1; then echo "$v is already published"; exit 0; fi
+          git archive --prefix=SarvaLens/ -o SarvaLens.zip HEAD app.py engine extension apps-script requirements.txt start.bat start.sh .env.example README.md LICENSE
+          gh release create "$v" SarvaLens.zip --target "$GITHUB_SHA" --title "SarvāLens ${v#v}" --notes "Download SarvaLens.zip, then follow the install steps in the README."
