@@ -4,9 +4,7 @@ html { scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--page-ink
 body { margin: 0; min-width: 300px; }
 .surface { font: var(--size)/1.5 var(--font); color: var(--page-ink); min-height: 100vh; background: linear-gradient(160deg, var(--bg), var(--bg2)) fixed; }
 header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 9px; padding: 9px 12px 9px 16px; background: color-mix(in srgb, var(--bg) 82%, transparent); backdrop-filter: blur(14px); border-bottom: 1px solid color-mix(in srgb, var(--page-ink) 10%, transparent); }
-header strong { font-size: 1.12em; font-weight: 650; }
-.engine { font-size: .85em; color: var(--page-mute); display: flex; align-items: center; gap: 6px; margin-right: auto; }
-.engine::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: var(--page-mute); } .engine.on::before { background: #2FBF92; } .engine.off::before { background: #E0574A; }
+header strong { font-size: 1.12em; font-weight: 650; margin-right: auto; }
 main { padding: 13px 14px 32px; }
 button, input, select, textarea { font: inherit; }
 button { font-weight: 600; color: var(--ink); cursor: pointer; border: 1px solid var(--line); background: var(--card); border-radius: 10px; padding: 7px 12px; }
@@ -51,3 +49,5 @@ ul.plain { margin: 0; padding-left: 18px; } ul.plain li { margin: 5px 0; overflo
 .progress { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 10px; } .progress li { display: flex; gap: 10px; align-items: center; } .progress li::before { content: ""; width: 15px; height: 15px; border-radius: 50%; border: 2.5px solid var(--accent); border-right-color: transparent; animation: spin .8s linear infinite; flex: none; } .progress li.done::before { animation: none; background: var(--client); border-color: var(--client); } @keyframes spin { to { transform: rotate(1turn); } }
 #toast { position: fixed; z-index: 9; left: 50%; bottom: 18px; max-width: calc(100% - 32px); translate: -50% 8px; background: #10201F; color: #fff; border-radius: 10px; padding: 10px 16px; opacity: 0; transition: .18s; pointer-events: none; } #toast.show { opacity: 1; translate: -50% 0; }
 @media (prefers-reduced-motion: reduce) { *, ::before { animation: none !important; transition: none !important; } }
+.signin fieldset { border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 14px; margin: 0; padding: 14px 16px 16px; display: grid; gap: 11px; min-width: 0; } .signin legend { float: left; font-weight: 650; padding: 0; display: flex; align-items: center; gap: 9px; } .signin legend i { font-style: normal; width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; background: var(--accent); color: var(--accent-ink); font-size: .88em; } .signin legend + * { clear: both; } .signin fieldset p { margin: 0; color: var(--mute); } .signin a.primary { border-radius: 9px; font-weight: 600; text-align: center; text-decoration: none; justify-self: start; }
+.secret { width: 100%; resize: none; color: var(--ink); background: var(--card); border: 1px solid var(--line); border-radius: 9px; padding: 9px 11px; font: inherit; line-height: 1.4; } .secret:not(:placeholder-shown) { -webkit-text-security: disc; }

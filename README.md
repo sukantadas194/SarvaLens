@@ -40,46 +40,72 @@
 
 ## Install
 
-You need Chrome 116 or later and [Python 3.10 or later](https://www.python.org/downloads/).
+It takes a few minutes and needs nothing but Chrome 120 or later.
 
-1. [Download SarvaLens.zip](https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip) and unzip it.
-2. Start the engine and leave its window open. On Windows, double-click `start.bat`. On Mac or Linux, run `./start.sh`.
-3. In Chrome, open `chrome://extensions`, turn on **Developer mode**, press **Load unpacked** and choose the `extension` folder.
-4. Press **Alt+S** to open the panel, then the gear icon. Under **Usage and health**, add one AI key and one search key.
-5. Sign in with your work email. You're ready to analyse your first page.
+![Download the zip, drop it on the Extensions page, paste a free key](docs/images/install.webp)
 
-| Key | What for | Where to get it |
+1. [Download SarvaLens.zip](https://github.com/sukantadas194/SarvaLens/releases/latest/download/SarvaLens.zip). Don't unzip it.
+2. Type `chrome://extensions` in Chrome's address bar, turn on **Developer mode** at the top right, then drag the zip from your downloads onto the page.
+3. The setup page opens by itself. Get a [free Groq key](https://console.groq.com/keys), paste it, enter your work email and press **Start**.
+
+That's it. Open an email, a LinkedIn profile or a company website, press **Alt+S**, then press **Analyse**.
+
+<details>
+<summary>If the drop doesn't work</summary>
+
+Unzip the file into a folder you'll keep. On the Extensions page, press **Load unpacked** and choose that folder.
+
+</details>
+
+<details>
+<summary>How to update</summary>
+
+Download the new zip and drop it on the Extensions page again. Your keys, leads and settings stay. Don't press Remove first, because that deletes them.
+
+</details>
+
+### Keys
+
+Groq is enough to start. The others are optional, and you add them under Settings, **Usage and health**. You can paste a whole `.env` file there too.
+
+| Key | What it adds | Where to get it |
 |---|---|---|
-| Groq | Fast AI answers | [console.groq.com](https://console.groq.com/keys) |
-| Gemini | AI backup, and reading images | [aistudio.google.com](https://aistudio.google.com/apikey) |
-| Tavily | Web research | [app.tavily.com](https://app.tavily.com) |
+| Groq | AI answers and basic web research | [console.groq.com](https://console.groq.com/keys) |
+| Tavily | Better company research | [app.tavily.com](https://app.tavily.com) |
+| Gemini | Reads images and PDFs, and is a backup AI | [aistudio.google.com](https://aistudio.google.com/apikey) |
 
-Groq, Gemini and Tavily offer free plans, each with its own limits. Cohere, Serper and all enrichment keys are optional.
+These three offer free plans, each with its own limits. Serper, Cohere and all enrichment keys are optional.
 
 ## Privacy
 
-SarvāLens reads a page only when you press Analyse. The text of that page goes to the AI and search services whose keys you added, and contact details go to an enrichment service only when you use one. Your keys, leads and results stay on your computer. There is no SarvāLens server and no tracking.
+SarvāLens reads a page only when you press Analyse. The text of that page goes to the AI service whose key you added, search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. Your keys, leads and results stay in your browser. There is no SarvāLens server and no tracking.
 
-You are responsible for having a lawful reason to look up and contact people, and for following each service's terms.
+Each service has its own terms. [Groq says](https://console.groq.com/docs/your-data) it doesn't keep requests by default. [Google may use](https://ai.google.dev/gemini-api/docs/pricing) text sent on Gemini's free plan to improve its products, so think about that before adding a free Gemini key for customer emails.
+
+You are responsible for having a lawful reason to look up and contact people, and for following each service's terms. See the full [privacy policy](https://sukantadas194.github.io/SarvaLens/privacy.html).
 
 ## For developers
+
+Plain JavaScript, with no packages and no build step.
 
 ```bash
 git clone https://github.com/sukantadas194/SarvaLens
 cd SarvaLens
-pip install -r requirements.txt
-python -m pytest -q      # needs no keys
-python app.py            # http://127.0.0.1:5000/health
+node --test tests/engine.test.js      # needs no keys
 ```
 
-| Folder | What is inside |
+To try your changes, press **Load unpacked** on the Extensions page and choose the `extension` folder.
+
+| File | What is inside |
 |---|---|
-| `extension/` | The Chrome side panel and settings page, with no build step |
-| `engine/` | Reading, research, AI with fallback, scoring, enrichment and storage |
+| `extension/core.js` | Reading, research, AI with fallback, scoring and storage |
+| `extension/enrich.js` | The contact services |
+| `extension/prompts.js` | Instructions for the AI |
+| `extension/panel.js`, `settings.js`, `ui.js` | The side panel, the settings page and what they share |
 | `apps-script/` | Optional copy of your leads to a Google Sheet |
 | `docs/` | The website and images |
 
-You can also run the engine in [GitHub Codespaces](https://codespaces.new/sukantadas194/SarvaLens). Save your keys as [Codespaces secrets](https://github.com/settings/codespaces), run `python app.py` there, then run `gh codespace ports forward 5000:5000` on your computer so the extension can reach it.
+The Python version is still available as [release 2.2](https://github.com/sukantadas194/SarvaLens/releases/tag/v2.2.0).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) and [SECURITY.md](SECURITY.md).
 

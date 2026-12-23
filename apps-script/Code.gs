@@ -1,9 +1,9 @@
 /**
- * SarvaLens: saves a copy of your leads to a Google Sheet you own.
+ * SarvāLens: saves a copy of your leads to a Google Sheet you own.
  *
  * Setup: Project Settings > Script properties > add SHEET_ID (the long ID in your sheet's address) and SECRET (any long random text).
  * Deploy > New deployment > Web app > Execute as: Me > Who has access: Anyone.
- * Then put the web app URL and the same secret in .env as SHEET_WEBHOOK_URL and SHEET_WEBHOOK_SECRET.
+ * Then open SarvāLens, Settings, Your data, and paste the web app address and the same secret.
  */
 function doPost(e) {
   const reply = (o) => ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);

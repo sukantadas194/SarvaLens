@@ -1,9 +1,9 @@
 {
   "manifest_version": 3,
   "name": "SarvāLens",
-  "version": "2.2.0",
+  "version": "3.0.0",
   "description": "Turns any email, LinkedIn profile or company website into a researched, scored sales lead.",
-  "minimum_chrome_version": "116",
+  "minimum_chrome_version": "120",
   "icons": {
     "16": "icons/16.png",
     "32": "icons/32.png",
@@ -35,11 +35,14 @@
     "scripting",
     "activeTab",
     "storage",
+    "unlimitedStorage",
     "identity",
     "identity.email"
   ],
   "host_permissions": [
-    "http://127.0.0.1/*",
+    "https://api.groq.com/*",
+    "https://generativelanguage.googleapis.com/*",
+    "https://api.tavily.com/*",
     "https://mail.google.com/*",
     "https://*.googleusercontent.com/*",
     "https://outlook.live.com/*",
@@ -55,5 +58,6 @@
     "page": "settings.html",
     "open_in_tab": true
   },
-  "homepage_url": "https://github.com/sukantadas194/SarvaLens"
+  "homepage_url": "https://github.com/sukantadas194/SarvaLens",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA3o2gxIif5J1B8ZT3+8a1lRTIe2y151iTyZcxnxka0QBNWBahItzsDGeqK104tVqCZCh2KmbbBXgRgWoTyBDWmBLgR6vszV9ydRjsQTqbvF+1YN6CEKPd+sNg9qlftkszUFvrUQHvc6nKaI3BQzdSqGcYIVgTB5Cz2tWMyDjgi+QOb75GRoDQSnaN8fOVQQV5GG5eZLO2qiuBbCM/7rS8RVRZrrodwBK+6/LQbjWmxPgWltPGfxSSwxzqSyGo1X8LhCTQLqfhvThcMD7Iak+ZNtxe6xzwLeGaJ1kYL6MhrNq2Ye7FRHp5+hba36LqsPRa1XK8Ba++z0N3hCMUvXP18wIDAQAB"
 }

@@ -1,5 +1,5 @@
 const $ = (id) => document.getElementById(id);
-const PAGES = { usage: ['usage', 'Usage and health'], company: ['company', 'Company profile'], icp: ['icp', 'Ideal customer (ICP)'], enrich: ['enriched', 'Enrichment'], layout: ['layout', 'Arrangement'], buttons: ['actions', 'Action buttons'], look: ['look', 'Appearance'] };
+const PAGES = { usage: ['usage', 'Usage and health'], company: ['company', 'Company profile'], icp: ['icp', 'Ideal customer (ICP)'], enrich: ['enriched', 'Enrichment'], layout: ['layout', 'Arrangement'], buttons: ['actions', 'Action buttons'], look: ['look', 'Appearance'], data: ['data', 'Your data'] };
 const TINTS = ['client', 'company', 'fit', 'openers', 'enquiry'];
 let ui = null, ws = null, here = 'company', approach = 'inbound';
 
@@ -46,7 +46,7 @@ const reorder = (arr, ids) => ids.map((id) => arr.find((x) => x.id === id));
 const timers = {}, waiting = {};
 function keep(part) {
   clearTimeout(timers[part]); waiting[part] = true;
-  timers[part] = setTimeout(() => flush(part), 500);
+  timers[part] = setTimeout(() => flush(part), 300);
 }
 async function flush(part) {
   if (!waiting[part]) return;
@@ -74,14 +74,14 @@ function extras(obj, part) {
   paint(); return box;
 }
 function research(what) {
-  const edited = ws.edited[what]?.length, start = async (replace) => { await flush(what); $('body').replaceChildren(await buildProgress(what, replace, (w) => { ws = w; show(here); })); };
+  const edited = ws.edited[what]?.length, start = async (replace) => { await allowSites(); await flush(what); $('body').replaceChildren(await buildProgress(what, replace, (w) => { ws = w; show(here); })); };
   return el('div', { className: 'line' }, el('button', { className: 'primary', onclick: () => start(false) }, 'Research again'), edited ? el('button', { title: 'Your own changes will be lost', onclick: (e) => { if (e.target.dataset.sure) start(true); else { e.target.dataset.sure = 1; e.target.textContent = 'Replace my edits? Click to confirm'; } } }, 'Start fresh') : '');
 }
 
-// The key is sent once to the engine on this computer, saved in .env, and never shown again.
+// Keys are kept in this browser only and never shown again.
 function keyForm(name, save) {
   const k = el('input', { type: 'password', autocomplete: 'off', placeholder: 'Paste your key', 'aria-label': name + ' API key' }), b = el('button', { className: 'primary', type: 'submit' }, 'Save');
-  return el('form', { className: 'keyform', onsubmit: async (e) => { e.preventDefault(); if (!k.value.trim()) return; b.disabled = true; try { await save(k.value.trim()); toast(name + ' key saved'); } catch (x) { toast(x.message); b.disabled = false; } } }, k, b);
+  return el('form', { className: 'keyform', onsubmit: async (e) => { e.preventDefault(); if (!k.value.trim()) return; b.disabled = true; try { await allowSites(); await save(k.value.trim()); toast(name + ' key saved'); } catch (x) { toast(x.message); b.disabled = false; } } }, k, b);
 }
 
 const views = {
@@ -107,7 +107,7 @@ const views = {
         el('div', { className: 'panel' }, el('h2', {}, ready ? `${ready} ${ready === 1 ? 'service' : 'services'} ready` : 'Add your first key'), el('p', { className: 'dim' }, 'Services are asked from top to bottom. Drag to change the order.'), ul,
           el('button', { className: 'quiet', onclick: async () => { const id = 'own' + Date.now(); d.services.push({ id, name: 'My service', on: true, own: { id, name: 'My service', url: '', header: 'Authorization' } }); await push(); paint(); } }, 'Add another service')),
         el('div', { className: 'panel' }, el('h2', {}, 'When to enrich'), opt('auto', 'Enrich every lead by itself', 'Uses credits on each analysis. When off, press Enrich contact on the leads you want. Sales pitches are always skipped.'), opt('all', 'Ask every service', 'Uses more credits. When off, SarvāLens stops as soon as it has an email and a phone number.')),
-        el('p', { className: 'pagedim' }, 'Keys are saved in .env on this computer and never shown again. Each service bills your own account, and results are kept for 7 days so the same lead isn’t paid for twice.'));
+        el('p', { className: 'pagedim' }, 'Keys are kept in this browser only and never shown again. Each service bills your own account, and results are kept for 7 days so the same lead isn’t paid for twice.'));
     };
     paint(); d.services.filter((s) => s.canCheck && s.hasKey).forEach((s) => api('/enrich/check', { service: s.id }).then((r) => { checks[s.id] = r.ok; paint(); }, () => {}));
     return [el('h1', { className: 't' }, 'Enrichment'), el('p', { className: 'lead' }, 'Connect the contact databases you already pay for. SarvāLens uses them to find missing emails, phone numbers and company details.'), box];
@@ -115,18 +115,25 @@ const views = {
 
   async usage() {
     const box = el('div', {}); let busy = false;
+    const GET = { GROQ_API_KEY: 'https://console.groq.com/keys', GEMINI_API_KEYS: 'https://aistudio.google.com/apikey', TAVILY_API_KEY: 'https://app.tavily.com', SERPER_API_KEY: 'https://serper.dev/api-keys', COHERE_API_KEY: 'https://dashboard.cohere.com/api-keys' };
+    const WHAT = { GROQ_API_KEY: 'AI answers', GEMINI_API_KEYS: 'Backup AI, reads images and PDFs', TAVILY_API_KEY: 'Better web research', SERPER_API_KEY: 'Backup web research', COHERE_API_KEY: 'Backup AI' };
+    const paste = pasteBox({ placeholder: 'Paste a key, or everything in your .env file', 'aria-label': 'Keys to add' }), which = el('select', { 'aria-label': 'Service', hidden: true }, Object.entries({ SERPER_API_KEY: 'Serper', COHERE_API_KEY: 'Cohere' }).map(([v, t]) => el('option', { value: v }, t))), add = el('button', { className: 'primary', type: 'submit' }, 'Add');
+    // Groq, Gemini and Tavily keys are recognised by how they look. For the others you choose the service.
+    paste.oninput = async () => { which.hidden = !paste.value.trim() || await api('/keys/read', { text: paste.value }).then(() => true, () => false); };
+    const addKeys = el('form', { className: 'panel', onsubmit: async (e) => { e.preventDefault(); if (!paste.value.trim()) return; add.disabled = true; try { await allowSites(); const r = await (which.hidden ? api('/keys/paste', { text: paste.value }) : api('/keys/save', { name: which.value, key: paste.value })); paste.value = ''; which.hidden = true; toast(r.saved > 1 ? r.saved + ' keys added' : 'Key added'); paint(r); } catch (x) { toast(x.message); } add.disabled = false; } }, el('h2', {}, 'Add keys'), el('div', { className: 'keyform' }, paste, which, add));
     const paint = (d) => {
-      const up = d.uptime < 3600 ? Math.max(1, Math.round(d.uptime / 60)) + ' min' : (d.uptime / 3600).toFixed(1) + ' h', bad = d.services.filter((s) => s.state === 'problem' || s.state === 'missing').length;
+      const bad = d.services.filter((s) => s.state === 'problem').length, ai = d.services.some((s) => s.kind === 'AI' && s.state !== 'missing');
       const left = (q) => { if (!q) return el('span', { className: 'dim' }, 'Not reported'); if (q.left !== undefined) return `${Number(q.left).toLocaleString('en-IN')} ${q.unit}`; const i = el('i'); i.style.setProperty('--v', Math.min(100, 100 * q.used / q.limit) + '%'); return el('div', { className: 'left' }, `${q.used.toLocaleString('en-IN')} of ${q.limit.toLocaleString('en-IN')}`, i, el('span', { className: 'dim' }, q.unit)); };
       box.replaceChildren(
-        el('div', { className: 'panel' }, el('div', { className: 'stats' }, [[bad ? `${bad} to look at` : 'All good', 'Services'], [up, 'Engine running'], [d.storage.leads, 'Saved leads'], [d.storage.cached, 'Saved results'], [d.storage.kb < 1024 ? d.storage.kb + ' KB' : (d.storage.kb / 1024).toFixed(1) + ' MB', 'Storage used'], [d.sheet ? 'On' : 'Off', 'Google Sheet copy']].map(([v, l]) => el('div', {}, el('b', {}, String(v)), el('span', {}, l))))),
-        el('div', { className: 'panel scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Service', 'Status', 'Today', 'This month', 'Failed', 'Average time', 'Used or left'].map((h) => el('th', { scope: 'col' }, h)))),
-          el('tbody', {}, d.services.map((s) => el('tr', {}, el('td', {}, el('b', {}, s.name), el('span', { className: 'dim' }, s.kind)), el('td', {}, el('span', { className: 'state s-' + s.state }, { working: 'Working', problem: s.why || 'Problem', missing: el('button', { className: 'quiet', onclick: (e) => e.target.closest('td').replaceChildren(keyForm(s.name, async (key) => paint(await api('/keys/save', { name: s.keyName, key })))) }, 'Add key'), unchecked: 'Not checked' }[s.state])), el('td', {}, String(s.today)), el('td', {}, String(s.month)), el('td', {}, String(s.failed)), el('td', {}, s.ms ? (s.ms / 1000).toFixed(1) + ' s' : '–'), el('td', {}, left(s.quota)))))),
-        el('p', { className: 'dim', style: 'margin:12px 0 0' }, 'Today, month and failed are calls made by SarvāLens on this computer. “Used or left” comes from the provider, when it shares it.' + (d.unused.length ? ` Keys in .env that SarvāLens doesn’t use: ${d.unused.join(', ')}.` : ''))));
+        el('div', { className: 'panel' }, el('div', { className: 'stats' }, [[!ai ? 'Add an AI key' : bad ? `${bad} to look at` : 'All good', 'Services'], [d.sites ? 'Allowed' : 'Off', 'Reading company websites'], [d.leads, 'Saved leads'], [d.cached, 'Saved results'], [d.kb < 1024 ? d.kb + ' KB' : (d.kb / 1024).toFixed(1) + ' MB', 'Storage used'], [d.sheet ? 'On' : 'Off', 'Google Sheet copy']].map(([v, l]) => el('div', {}, el('b', {}, String(v)), el('span', {}, l))))),
+        d.sites ? '' : el('div', { className: 'panel' }, el('p', {}, 'Research is better when SarvāLens may read company websites.'), el('button', { onclick: async () => { await allowSites(); paint(await api('/usage')); } }, 'Allow websites')),
+        addKeys, el('div', { className: 'panel scroll' }, el('table', {}, el('thead', {}, el('tr', {}, ['Service', 'Status', 'Today', 'This month', 'Failed', 'Average time', 'Used or left'].map((h) => el('th', { scope: 'col' }, h)))),
+          el('tbody', {}, d.services.map((s) => el('tr', {}, el('td', {}, el('b', {}, s.name), el('span', { className: 'dim' }, WHAT[s.keyName])), el('td', {}, el('span', { className: 'state s-' + s.state }, { working: 'Working', problem: s.why || 'Problem', missing: el('a', { href: GET[s.keyName], target: '_blank', rel: 'noreferrer' }, 'Get a key'), unchecked: 'Not checked' }[s.state]), s.state === 'missing' ? '' : el('button', { className: 'quiet', onclick: async () => { paint(await api('/keys/save', { name: s.keyName, key: '' })); toast(s.name + ' key removed'); } }, 'Remove')), el('td', {}, String(s.today)), el('td', {}, String(s.month)), el('td', {}, String(s.failed)), el('td', {}, s.ms ? (s.ms / 1000).toFixed(1) + ' s' : '–'), el('td', {}, left(s.quota)))))),
+        el('p', { className: 'dim', style: 'margin:12px 0 0' }, 'Today, month and failed are calls made by SarvāLens on this computer. “Used or left” comes from the provider, when it shares it.')));
     };
     const check = el('button', { className: 'primary', onclick: async () => { if (busy) return; busy = true; check.textContent = 'Checking'; try { paint(await api('/usage', { check: true })); } catch (e) { toast(e.message); } busy = false; check.textContent = 'Check all keys'; } }, 'Check all keys');
     paint(await api('/usage')); check.click();
-    return [el('div', { className: 'top' }, el('div', {}, el('h1', { className: 't' }, 'Usage and health'), el('p', { className: 'lead' }, 'Live status of every key. Your keys stay in .env and are never shown here.')), check), box];
+    return [el('div', { className: 'top' }, el('div', {}, el('h1', { className: 't' }, 'Usage and health'), el('p', { className: 'lead' }, 'Groq is enough to start. Add the others for better research and as backups. Keys are kept in this browser only and never shown again.')), check), box];
   },
 
   company() {
@@ -220,17 +227,29 @@ const views = {
     paint();
     return [el('h1', { className: 't' }, 'Appearance'), el('p', { className: 'lead' }, 'Pick a theme or change a colour, check the preview, then apply it.'), el('div', { className: 'two' }, el('div', {}, box, bar), pv.node)];
   },
+
+  async data() {
+    const sheet = await api('/sheet'), day = new Date().toISOString().slice(0, 10);
+    const file = el('input', { type: 'file', accept: '.json,.csv', hidden: true, onchange: async () => { const x = file.files[0]; file.value = ''; if (!x) return; try { const r = await api('/restore', { text: await x.text() }); ui = await loadUi(); await saved(); ws = (await api('/workspace')).workspace; await show('data'); toast(`Restored, with ${r.leads} ${r.leads === 1 ? 'lead' : 'leads'}`); } catch (e) { toast(e.message); } } });
+    const url = el('input', { type: 'url', value: sheet.url, placeholder: 'https://script.google.com/macros/s/…/exec' }), secret = el('input', { type: 'password', autocomplete: 'off', placeholder: sheet.hasSecret ? 'Saved. Type to change it.' : 'The SECRET you chose' });
+    const erase = el('button', { className: 'quiet', onclick: async () => { if (!erase.dataset.sure) { erase.dataset.sure = 1; erase.textContent = 'Erase keys, leads and settings? Click to confirm'; return; } await api('/erase'); location.reload(); } }, 'Erase everything');
+    return [el('h1', { className: 't' }, 'Your data'), el('p', { className: 'lead' }, 'Everything is stored in this browser on this computer. Removing SarvāLens from Chrome also removes it, so download a backup now and then.'),
+      el('div', { className: 'panel' }, el('h2', {}, 'Backup'), el('p', { className: 'dim' }, 'Holds your leads, company profile, ICP and design. API keys are never included.'), el('div', { className: 'line' }, el('button', { className: 'primary', onclick: async () => download(`sarvalens-backup-${day}.json`, JSON.stringify(await api('/backup')), 'application/json') }, 'Download backup'), el('button', { onclick: () => file.click() }, 'Restore a backup'), file)),
+      el('div', { className: 'panel' }, el('h2', {}, 'Leads'), el('p', { className: 'dim' }, 'Open the list in Excel or Google Sheets, or bring in the CSV from SarvāLens 2.'), el('div', { className: 'line' }, el('button', { onclick: async () => download('sarvalens-leads.csv', await api('/leads/csv'), 'text/csv') }, 'Download CSV'), el('button', { onclick: () => file.click() }, 'Import CSV'))),
+      el('form', { className: 'panel', onsubmit: async (e) => { e.preventDefault(); try { await allowSites(); await api('/sheet', { url: url.value.trim(), secret: secret.value.trim() }); secret.value = ''; toast(url.value.trim() ? 'Saved leads will also go to your Sheet' : 'Google Sheet copy is off'); } catch (x) { toast(x.message); } } }, el('h2', {}, 'Copy to Google Sheets'), el('p', { className: 'dim' }, 'Optional. ', link('https://github.com/sukantadas194/SarvaLens/tree/main/apps-script', 'See the setup steps')), el('label', { className: 'field' }, el('span', {}, 'Web app address'), url), el('label', { className: 'field' }, el('span', {}, 'Secret'), secret), el('button', { type: 'submit' }, 'Save')),
+      el('div', { className: 'panel' }, el('h2', {}, 'Start over'), erase)];
+  },
 };
 
-async function show(id) {
+async function show(id, first) {
   await Promise.all(['company', 'icp', 'user'].map(flush));
   here = id; history.replaceState(null, '', '#' + id);
   $('menu').replaceChildren(el('div', { className: 'brand' }, el('img', { src: 'logo.svg', alt: '', width: 30, height: 30 }), 'SarvāLens'), ...Object.entries(PAGES).map(([k, [ic, l]]) => el('button', { 'aria-current': k === id ? 'page' : null, onclick: () => show(k) }, icon(ic, 18), l)),
-    ws ? el('div', { className: 'who' }, 'Signed in as ', el('div', {}, ws.user.email), el('button', { onclick: async () => { await api('/workspace/signout'); ws = null; chrome.storage.local.set({ account: Date.now() }); show('company'); } }, 'Sign out')) : '');
+    ws ? el('div', { className: 'who' }, 'Signed in as ', el('div', {}, ws.user.email), el('button', { onclick: async () => { await api('/workspace/signout'); ws = null; show('company'); } }, 'Sign out')) : '');
   const needs = (id === 'company' || id === 'icp') && !ws;
   try {
-    if (needs) { await signInForm($('body'), (w) => { ws = w; chrome.storage.local.set({ account: Date.now() }); show('company'); }); return; }
-    const out = await views[id](); if (here === id) $('body').replaceChildren(...out.flat().filter(Boolean));
+    if (needs) { await signInForm($('body'), (w) => { ws = w; show('company', true); }); return; }
+    const out = await views[id](); if (here === id) $('body').replaceChildren(...(first ? [el('div', { className: 'notice soft', style: 'margin:0 0 18px' }, 'You’re ready. Open an email, a LinkedIn profile or a company website, press Alt+S, then press Analyse. You can also open SarvāLens from the puzzle icon at the top of Chrome.')] : []), ...out.flat().filter(Boolean));
   } catch (e) { $('body').replaceChildren(el('div', { className: 'notice' }, e.message), el('button', { className: 'primary', style: 'margin-top:12px', onclick: start }, 'Try again')); }
 }
 async function start() {
@@ -238,5 +257,5 @@ async function start() {
   try { ws = (await api('/workspace')).workspace; } catch { ws = null; }
   const want = location.hash.slice(1); show(PAGES[want] ? want : 'company');
 }
-addEventListener('beforeunload', () => { for (const p of Object.keys(waiting)) if (waiting[p]) fetch(ENGINE + '/workspace/save', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ part: p, data: ws[p] }) }); });
+addEventListener('pagehide', () => Object.keys(waiting).forEach(flush));
 start();

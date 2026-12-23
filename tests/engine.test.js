@@ -1,0 +1,153 @@
+// Run with: node --test tests/   (no packages and no keys needed; nothing leaves the machine)
+const { test, beforeEach } = require('node:test'), assert = require('node:assert/strict'), fs = require('node:fs'), path = require('node:path'), vm = require('node:vm'), zlib = require('node:zlib');
+
+let store, calls, answer;
+const event = { addListener() {} };
+const ctx = vm.createContext({ console, URL, URLSearchParams, TextEncoder, TextDecoder, Blob, DecompressionStream, crypto: globalThis.crypto, performance, setTimeout, clearTimeout, AbortSignal, structuredClone, atob, navigator: {},
+  fetch: async (url, o = {}) => { calls.push({ url: String(url), host: new URL(url).host, body: o.body ? JSON.parse(o.body) : null, headers: o.headers || {} }); const r = await answer(calls.at(-1)); if (!r) throw new TypeError('offline'); return { ok: r.code === undefined || r.code < 300, status: r.code || 200, url: String(url), headers: new Headers(r.headers), json: async () => r.data, text: async () => r.text || JSON.stringify(r.data ?? '') }; },
+  chrome: { storage: { onChanged: event, local: { get: async (k) => structuredClone(k === null ? store : k in store ? { [k]: store[k] } : {}), set: async (o) => { Object.assign(store, JSON.parse(JSON.stringify(o))); }, remove: async (ks) => { for (const k of [].concat(ks)) delete store[k]; }, clear: async () => { store = {}; }, getBytesInUse: async () => 2048 } }, permissions: { contains: async () => true } } });
+vm.runInContext(['prompts', 'core', 'enrich'].map((f) => fs.readFileSync(path.join(__dirname, '../extension', f + '.js'), 'utf8')).join('\n') + '\nglobalThis.x = { Core, Enrich, api, stream, PROMPTS };', ctx);
+const { Core, Enrich, api, stream } = ctx.x, T = Core.test, plain = (v) => JSON.parse(JSON.stringify(v)), same = (a, b) => assert.deepEqual(plain(a), b);
+const events = async (p, body) => { const out = []; await stream(p, body, (e) => { out.push(plain(e)); }); return out; };
+const groq = (o) => ({ data: { choices: [{ message: { content: typeof o === 'string' ? o : JSON.stringify(o) } }] } });
+const tavily = (text, url = 'https://source.example') => ({ data: { results: [{ title: 'T', url, content: text }] } });
+
+const MAIL = 'Hi,\nPlease quote 20 nos 63A 4P MCCB.\n\nThanks & Regards\nParveen Kumar\nPurchase Manager\nTestwell Industries Pvt Ltd\n+91 98765 43210 | 01795-271646\n\nOn Mon, 1 Dec 2026 at 10:00, Someone <a@b.com> wrote:\n> old text 9111111111';
+beforeEach(async () => {
+  store = { keys: { GROQ_API_KEY: 'gsk_testtesttest', TAVILY_API_KEY: 'tvly-testtest' } }; calls = []; answer = () => null; T.paused.clear();
+  await api('/workspace/signin', { email: 'me@seller.example', name: 'Test Seller', title: 'Sales' });
+  await api('/workspace/save', { part: 'company', data: { name: 'Seller Ltd', offerings: [{ name: 'ACME MTS Series MCCB', type: 'product', category: 'MCCB', details: '100A to 630A' }, { name: 'LED Flood Lights', type: 'product', category: 'Light', details: '30W to 200W' }] } });
+});
+
+test('reads a signature without mixing person and company', () => same(T.signature(T.latestMessage(MAIL)), { name: 'Parveen Kumar', designation: 'Purchase Manager', company: 'Testwell Industries Pvt Ltd' }));
+test('drops quoted history and tells numbers apart', () => { const c = T.contacts(T.latestMessage(MAIL)); same(c.mobiles, ['9876543210']); same(c.landlines, ['01795-271646']); });
+test('checks the GSTIN checksum', () => { assert(T.gstinOk('27AAPFU0939F1ZV')); assert(!T.gstinOk('27AAPFU0939F1ZA')); });
+test('rejects invented facts', () => {
+  const text = 'Call 01795-271646. Incorporated on 29 September 2003. 51-200 employees. Plot 5, Baddi';
+  assert(T.supported('telephone', '01795-271646', text)); assert(!T.supported('telephone', '01795-999999', text));
+  assert(T.supported('dateOfIncorporation', '29 September 2003', text)); assert(!T.supported('dateOfIncorporation', '29 September 2008', text)); assert(!T.supported('companySize', '201-500 employees', text));
+});
+test('calculates the score instead of guessing it', () => {
+  const best = Object.fromEntries(Object.values(T.RUBRIC).flatMap((p) => Object.entries(p).map(([f, o]) => [f, Object.keys(o).sort((a, b) => o[b] - o[a])[0]])));
+  for (const mode of ['inbound', 'outbound']) { assert.equal(T.score(best, mode, true, 'NO').score, 10); assert.equal(T.score(best, mode, true, 'YES').score, 2); assert.equal(T.score({ ...best, excluded: 'yes' }, mode, true, 'NO').score, 3); }
+  same(T.score(best, 'outbound', false, 'NO').breakdown.map((b) => b.name), ['fit', 'person']); assert(T.score({ industry_match: 'invented' }, 'inbound', false, 'NO').score < 3);
+});
+test('detects inbound and outbound', async () => {
+  const { workspace } = await api('/workspace');
+  for (const [page, want] of [[{ kind: 'email', sender_email: 'a@client.example' }, 'inbound'], [{ kind: 'email', sender_email: 'me@seller.example', recipients: ['buyer@client.example'] }, 'outbound'], [{ kind: 'email', sender_email: 'colleague@seller.example', recipients: ['me@seller.example', 'buyer@client.example'] }, 'outbound'], [{ kind: 'linkedin' }, 'outbound'], [{ kind: 'website', url: 'https://client.example' }, 'outbound'], [{ kind: 'linkedin', mode: 'inbound' }, 'inbound']]) {
+    const w = await T.prepare({ ...page, text: 'Hello there, a message body' }, workspace); assert.equal(w.mode, want);
+    if (w.facts.ours) { assert.equal(w.facts.email, 'buyer@client.example'); assert.equal(w.domain, 'client.example'); }
+  }
+});
+test('never opens private addresses', () => { for (const u of ['http://127.0.0.1/', 'https://127.0.0.1/', 'https://localhost/', 'https://192.168.1.1/', 'https://[::1]/', 'https://2130706433/', 'https://router.local/', 'https://a.example:8443/', 'file:///etc/passwd']) assert(!Core.isPublic(u), u); assert(Core.isPublic('https://acme.co.in/about')); });
+test('writes dates one way', () => { for (const d of ['Sep 07, 2021', '7 September 2021', '07-Sep-2021', '7th Sept 2021']) assert.equal(T.fullDate(d), '7 September 2021'); });
+
+test('recognises pasted keys and whole .env files', async () => {
+  same(T.readKeys(' gsk_abcdefgh123 '), { GROQ_API_KEY: 'gsk_abcdefgh123' });
+  same(T.readKeys('# mine\nGROQ_API_KEY="gsk_abcdefgh123"\r\nGEMINI_API_KEYS=a1,b2\nPATH=/bin\nLUSHA_API_KEY=\nAPOLLO_API_KEY=xyz'), { GROQ_API_KEY: 'gsk_abcdefgh123', GEMINI_API_KEYS: 'a1,b2', APOLLO_API_KEY: 'xyz' });
+  same(T.readKeys('tvly-dev-abc123 AIzaSyABCDEFGH1'), { TAVILY_API_KEY: 'tvly-dev-abc123', GEMINI_API_KEYS: 'AIzaSyABCDEFGH1' });
+  await assert.rejects(api('/keys/paste', { text: 'hello' }), /No key found/);
+});
+test('refuses a wrong key and never shows a saved one', async () => {
+  answer = () => ({ code: 401, data: {} }); await assert.rejects(api('/keys/paste', { text: 'gsk_wrongwrong1' }), /wasn’t accepted/); assert.equal(store.keys.GROQ_API_KEY, undefined);
+  answer = () => ({ data: {} }); const out = JSON.stringify(await api('/keys/paste', { text: 'gsk_secretsecret' })); assert(!out.includes('secret')); assert.equal(store.keys.GROQ_API_KEY, 'gsk_secretsecret');
+  assert(!JSON.stringify(await api('/usage')).includes('secretsecret'));
+  await assert.rejects(api('/keys/save', { name: 'PATH', key: 'x' }), /Unknown service/); await assert.rejects(api('/keys/save', { service: 'lusha', key: 'bad\nx' }), /doesn’t look like/);
+});
+test('falls back past a busy model and pauses a bad key for longer', async () => {
+  store.keys.COHERE_API_KEY = 'c'; let n = 0;
+  answer = (c) => c.host === 'api.cohere.com' ? { data: { message: { content: [{ text: '{"ok":1}' }] } } } : ++n === 1 ? { code: 503 } : { code: 401 };
+  const [out, model] = await T.ask('hi'); same(out, { ok: 1 }); assert.equal(model, 'command-a-03-2025'); assert(T.paused.get('groq') > T.paused.get('groq:openai/gpt-oss-120b'));
+});
+test('starts a second model when the first is slow', async () => {
+  const real = ctx.setTimeout; ctx.setTimeout = (f, ms) => real(f, ms / 100); let n = 0;
+  answer = () => ++n === 1 ? new Promise(() => {}) : groq({ ok: 2 });
+  const [out, model] = await T.ask('hi'); ctx.setTimeout = real; same(out, { ok: 2 }); assert.equal(model, 'qwen/qwen3.8-27b'); assert.equal(n, 2);
+});
+
+const LEAD = { promotional: 'NO', clientName: 'Parveen Kumar', designation: 'CEO of Mars', mobile: '9000000000', companyName: 'Testwell Industries Pvt Ltd', recommendedSolution: { matchType: 'CLOSEST MATCH', products: ['MTS Series MCCB', 'ACME LED Flood Light', 'Warp Drive'] }, ratings: { intent: 'high' } };
+const COMPANY = { companyName: 'Testwell Industries Pvt Ltd', gstin: '27AAPFU0939F1ZA', telephone: '022-1234567', from: { companyName: 1 } };
+const pipeline = (c) => c.host === 'api.tavily.com' ? tavily('Testwell Industries Pvt Ltd') : c.host === 'api.groq.com' ? groq(c.body.messages[0].content.includes('SOURCES') ? COMPANY : LEAD) : null;
+test('sends results in steps, removes unsupported facts and remembers the answer', async () => {
+  answer = pipeline; const body = { kind: 'email', text: MAIL, sender_email: 'p@testwell.example' }, ev = await events('/analyze', body);
+  same(ev.map((e) => e.stage), ['local', 'lead', 'company', 'final']); const d = ev.at(-1).data;
+  assert.equal(d.designation, 'Purchase Manager'); assert.equal(d.mobile, '9876543210'); same(d.recommendedSolution.products.map((p) => p.name), ['ACME MTS Series MCCB', 'LED Flood Lights']);
+  assert.equal(d.mode, 'inbound'); assert.match(d.companyProfile.confidence, /^Low, 1 of 8/); assert.equal(d.companyProfile.gstin, ''); assert.equal(d.companyProfile.telephone, '');
+  calls = []; const again = await events('/analyze', body); assert.equal(again.at(-1).data.cached, true); assert.equal(calls.length, 0);
+});
+test('works with one Groq key, using its own web search', async () => {
+  store.keys = { GROQ_API_KEY: 'gsk_only' };
+  answer = (c) => c.body?.tools ? { data: { choices: [{ message: { content: 'x', executed_tools: [{ search_results: { results: [{ title: 'T', url: 'https://source.example', content: 'Testwell Industries Pvt Ltd' }] } }] } }] } } : pipeline(c);
+  const d = (await events('/analyze', { kind: 'email', text: MAIL, sender_email: 'p@testwell.example' })).at(-1).data;
+  assert.equal(d.companyProfile.companyName, 'Testwell Industries Pvt Ltd'); same(d.sources, [{ title: 'T', url: 'https://source.example' }]); same([...new Set(calls.map((c) => c.host))].filter((h) => !h.includes('testwell')), ['api.groq.com']);
+});
+test('still answers when research is unavailable', async () => {
+  answer = (c) => c.host === 'api.groq.com' && !c.body.messages[0].content.includes('SOURCES') ? groq(LEAD) : null;
+  const d = (await events('/analyze', { kind: 'email', text: MAIL, sender_email: 'p@testwell.example' })).at(-1); assert.equal(d.stage, 'final'); assert.equal(d.data.clientName, 'Parveen Kumar');
+});
+test('says when a picture or PDF needs a Gemini key', async () => {
+  answer = pipeline; const body = { kind: 'email', text: MAIL, sender_email: 'p@testwell.example', attachments: [{ name: 'a.pdf', content_type: 'application/pdf', data: 'eA==' }] };
+  assert.equal((await events('/analyze', body)).at(-1).data.skippedFiles, 1);
+});
+test('sends pictures and PDFs only to Gemini', async () => {
+  store.keys.GEMINI_API_KEYS = 'g1'; answer = (c) => c.host.startsWith('generativelanguage') ? { data: { candidates: [{ content: { parts: [{ text: JSON.stringify(LEAD) }] } }] } } : pipeline(c);
+  await events('/analyze', { kind: 'email', text: MAIL, sender_email: 'p@testwell.example', attachments: [{ name: 'a.pdf', content_type: 'application/pdf', data: 'eA==' }] });
+  same(calls.find((c) => c.host.startsWith('generativelanguage')).body.contents[0].parts[1], { inlineData: { mimeType: 'application/pdf', data: 'eA==' } });
+});
+function zip(files) { // a tiny real zip, to read Word and Excel files the way they arrive
+  const parts = [], dir = []; let at = 0;
+  for (const [name, text] of Object.entries(files)) { const n = Buffer.from(name), z = zlib.deflateRawSync(Buffer.from(text)), l = Buffer.alloc(30), c = Buffer.alloc(46); l.writeUInt32LE(0x04034b50, 0); l.writeUInt16LE(8, 8); l.writeUInt32LE(z.length, 18); l.writeUInt16LE(n.length, 26); c.writeUInt32LE(0x02014b50, 0); c.writeUInt16LE(8, 10); c.writeUInt32LE(z.length, 20); c.writeUInt16LE(n.length, 28); c.writeUInt32LE(at, 42); parts.push(l, n, z); dir.push(c, n); at += 30 + n.length + z.length; }
+  const d = Buffer.concat(dir), e = Buffer.alloc(22); e.writeUInt32LE(0x06054b50, 0); e.writeUInt16LE(Object.keys(files).length, 10); e.writeUInt32LE(d.length, 12); e.writeUInt32LE(at, 16); return Buffer.concat([...parts, d, e]).toString('base64');
+}
+test('reads Word and Excel attachments', async () => {
+  const w = await T.attachment({ name: 'q.docx', data: zip({ 'word/document.xml': '<w:p><w:t>20 nos MCCB &amp; box</w:t></w:p><w:p><w:t>Urgent</w:t></w:p>' }) }); assert.equal(w.text.trim(), '[q.docx]\n20 nos MCCB & box\nUrgent');
+  const x = await T.attachment({ name: 'q.xlsx', data: zip({ 'xl/sharedStrings.xml': '<sst><si><t>Item</t></si></sst>', 'xl/worksheets/sheet1.xml': '<row r="1"><c r="A1" t="s"><v>0</v></c><c r="B1"><v>63</v></c></row>' }) }); assert.equal(x.text.trim(), '[q.xlsx]\nItem | 63');
+});
+
+test('researches the company and ICP, and keeps your edits', async () => {
+  await api('/workspace/signin', { email: 'a@fresh.example' }); await api('/workspace/save', { part: 'company', data: { tagline: 'My own words' } });
+  const own = { name: 'Fresh Labs', tagline: 'AI words', telephone: '020-1234567', gstin: '27AAPFU0939F1ZV', headquarters: 'Pune, Maharashtra, India', offerings: [{ name: 'Cloud Audits' }, { name: 'Invented Rockets' }] }, icp = { positions: ['CTO', 'CTO', 'IT Head'], industries: ['Fintech'], summary: 'S' };
+  answer = (c) => c.host === 'api.tavily.com' ? tavily('Fresh Labs, Pune, Maharashtra, India. We offer Cloud Audits.') : c.host === 'api.groq.com' ? groq(c.body.messages[0].content.includes('sales strategist') ? icp : own) : null;
+  const ev = await events('/workspace/build', {}); same(ev.map((e) => e.stage), ['site', 'profile', 'market', 'icp', 'done']); const c = ev.at(-1).workspace.company;
+  assert.equal(c.tagline, 'My own words'); assert.equal(c.name, 'Fresh Labs'); assert.equal(c.telephone, ''); assert.equal(c.gstin, ''); same(c.offerings.map((o) => o.name), ['Cloud Audits']); same(ev.at(-1).workspace.icp.positions, ['CTO', 'IT Head']);
+  await api('/workspace/save', { part: 'icp', data: { ...ev.at(-1).workspace.icp, positions: ['Founder'] } });
+  await events('/workspace/build', { what: 'icp' }); same((await api('/workspace')).workspace.icp.positions, ['Founder']);
+  await events('/workspace/build', { what: 'icp', replace: true }); same((await api('/workspace')).workspace.icp.positions, ['CTO', 'IT Head']);
+});
+test('asks for a company website with a personal email', async () => { await assert.rejects(api('/workspace/signin', { email: 'someone@gmail.com' }), /company website/); assert.equal((await api('/workspace/signin', { email: 'someone@gmail.com', website: 'https://www.acme.example/about' })).workspace.id, 'acme.example'); });
+test('does nothing before sign-in', async () => { await api('/workspace/signout'); const [e] = await events('/analyze', { kind: 'email', text: MAIL }); assert.equal(e.stage, 'error'); assert.match(e.data.message, /Sign in/); await assert.rejects(api('/workspace/save', { part: 'icp', data: {} })); });
+
+test('saving twice updates, CSV is formula safe and can be read back', async () => {
+  const d = { clientName: '=HYPERLINK(1)', clientEmail: 'x@y.example', enquiryFor: 'Two lines\nand a "quote", too', companyProfile: {} };
+  assert.equal((await api('/leads/save', d)).updated, false); assert.equal((await api('/leads/save', d)).updated, true); const { leads } = await api('/leads/list'); assert.equal(leads.length, 1);
+  const csv = await api('/leads/csv'); assert(csv.includes("'=HYPERLINK")); same(T.readCsv(csv), plain(leads)); await assert.rejects(api('/leads/save', {}), /no name/);
+  await api('/leads/delete', { id: Core.ident(leads[0]) }); same((await api('/leads/list')).leads, []); same(await api('/restore', { text: csv }), { leads: 1 });
+});
+test('a backup restores everything except keys', async () => {
+  await api('/leads/save', { clientName: 'Asha Demo', clientEmail: 'a@demo.example' }); store.ui = { theme: 'orchid' }; await api('/sheet', { url: 'https://script.google.com/macros/s/x/exec', secret: 'sh-secret' });
+  const text = JSON.stringify(await api('/backup')); assert(!text.includes('gsk_') && !text.includes('sh-secret')); await api('/erase'); same(store, {});
+  await api('/restore', { text }); assert.equal((await api('/workspace')).workspace.company.name, 'Seller Ltd'); assert.equal(store.ui.theme, 'orchid'); assert.equal((await api('/leads/list')).leads.length, 1);
+  await assert.rejects(api('/restore', { text: '{"app":"other"}' }), /isn’t a SarvāLens backup/);
+});
+
+const PERSON = { clientName: 'Ms. Asha Demo', companyName: 'Demo Ltd', kind: 'linkedin', url: 'https://www.linkedin.com/in/asha-demo', companyProfile: { website: 'https://www.demo.example' } };
+const contacts = (c) => ({ 'api.apollo.io': { data: { person: { name: 'Asha Demo', title: 'COO', email: 'asha@demo.example', organization: { industry: 'retail', estimated_num_employees: 120 } } } }, 'api.selling.com': { data: { contact: { first_name: 'Asha', last_name: 'Demo', title: 'Other', mobile_phone: '+91 98765 43210', company: { name: 'Demo Ltd' } }, remaining_credits: 9 } } })[c.host];
+test('enrichment merges in order and names the source', async () => {
+  Object.assign(store.keys, { APOLLO_API_KEY: 'a-key', SELLING_API_KEY: 's-key' }); answer = contacts; const out = plain(await api('/enrich', PERSON));
+  assert.equal(out.data.title, 'COO'); assert.equal(out.data.phone, '+91 98765 43210'); assert.equal(out.from.email, 'Apollo.io'); assert.equal(out.from.phone, 'Selling.com'); assert.equal(out.tried[1].left, 9);
+  assert.match(calls[0].url, /linkedin_url=.*asha-demo/); assert(!/[as]-key/.test(JSON.stringify(out))); calls = []; await api('/enrich', PERSON); assert.equal(calls.length, 0);
+});
+test('enrichment stops once complete, unless you ask every service', async () => {
+  Object.assign(store.keys, { APOLLO_API_KEY: 'a', SELLING_API_KEY: 's' }); answer = contacts; await api('/enrich', { ...PERSON, mobile: '9876543210' }); same(calls.map((c) => c.host), ['api.apollo.io']);
+  await api('/enrich/settings', { order: ['apollo', 'selling'], all: true }); store = Object.fromEntries(Object.entries(store).filter(([k]) => !k.startsWith('cache:'))); calls = []; await api('/enrich', { ...PERSON, mobile: '9876543210' }); assert.equal(calls.length, 2);
+});
+test('enrichment explains a bad key', async () => { Object.assign(store.keys, { APOLLO_API_KEY: 'a', SELLING_API_KEY: 's' }); answer = (c) => c.host === 'api.apollo.io' ? { code: 401 } : contacts(c); const out = await api('/enrich', PERSON); assert.equal(out.tried[0].note, 'Key not accepted'); assert(out.data.phone); });
+test('reads each enrichment service', async () => {
+  answer = () => ({ data: {} }); const w = Enrich.test.identity(PERSON);
+  for (const [id, data, want] of [
+    ['hunter', { data: { email: 'a@b.example', position: 'CTO', phone_number: null } }, { email: 'a@b.example', title: 'CTO' }], ['pdl', { data: { full_name: 'asha demo', work_email: true, job_company_size: '51-200' } }, { name: 'Asha Demo', email: '', size: '51-200' }],
+    ['prospeo', { person: { email: { revealed: false, email: 'a***' }, mobile: { revealed: true, mobile_international: '+1 555' } }, company: null }, { email: '', phone: '+1 555' }], ['rocketreach', { emails: [{ email: 'x@me.example', type: 'personal' }, { email: 'x@w.example', type: 'professional' }], phones: [] }, { email: 'x@w.example' }],
+    ['contactout', { profile: { work_email: ['x@w.example'], phone: ['+1'], company: { name: 'W' } } }, { email: 'x@w.example', phone: '+1', company: 'W' }], ['lusha', { contact: { data: { fullName: 'Asha', emailAddresses: [{ email: 'x@w.example' }], phoneNumbers: [{ number: '+1' }], company: { companySize: [51, 200] } } } }, { email: 'x@w.example', phone: '+1', size: '51-200' }],
+  ]) { const got = (await Enrich.test.SERVICES[id][1]('k', w))[1](data); for (const [k, v] of Object.entries(want)) assert.equal(got[k], v, id + ' ' + k); }
+});
+test('your own service cannot reach this computer', async () => { await api('/enrich/settings', { order: [], custom: [{ id: 'own1', name: 'Mine', url: 'https://127.0.0.1/x?e={email}' }], off: [] }); store.keys.ENRICH_OWN1 = 'k'; const out = await api('/enrich', PERSON); assert.match(out.tried[0].note, /public https/); assert.equal(calls.length, 0); });

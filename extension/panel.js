@@ -2,13 +2,6 @@ const $ = (id) => document.getElementById(id);
 const NAMES = { email: 'Email', linkedin: 'LinkedIn profile', website: 'Website' };
 let current = null, page = null, run = 0, ui = null, mode = 'auto', drawn = null;
 
-function setEngine(on) { $('engine').textContent = on ? 'Ready' : 'Engine off'; $('engine').className = 'engine ' + (on ? 'on' : 'off'); }
-async function ping() {
-  let on = false;
-  try { on = (await fetch(ENGINE + '/health')).ok; } catch { /* shown as Engine off */ }
-  setEngine(on);
-  if (on && $('view-lens').hidden && !$('view-sign').firstChild && $('view-leads').hidden) gate();
-}
 function notice(text, soft) { $('notice').hidden = !text; $('notice').textContent = text || ''; $('notice').classList.toggle('soft', !!soft); }
 
 // No workspace means nobody is signed in yet.
@@ -74,10 +67,9 @@ async function analyse(fresh) {
       if (e.stage === 'local') { const f = e.data.facts, c = f.contacts; Object.assign(d, { mode: e.data.mode, clientName: f.name, designation: f.designation, companyName: f.company, clientEmail: f.email, senderEmail: f.email, mobile: c.mobiles[0], telephone: c.landlines[0] }); showMode(e.data.mode); }
       if (e.stage === 'lead') Object.assign(d, e.data);
       if (e.stage === 'company') d.companyProfile = e.data;
-      if (e.stage === 'final') current = d = { ...e.data, at, ms: e.ms };
+      if (e.stage === 'final') { current = d = { ...e.data, at, ms: e.ms }; if (d.skippedFiles) notice('Images and PDFs were skipped. To read them, add a free Gemini key under Settings, Usage and health.', true); }
       step(e.stage, e.ms); draw(d, e.stage !== 'final');
     });
-    setEngine(true);
     if (!current && id === run) throw new Error('The analysis stopped before it finished. Try again.');
     if (current && id === run && current.promotional !== 'YES' && (await api('/enrich/settings')).auto) await enrich(true);
   } catch (e) { if (id === run) { notice(e.message); if (!current) { $('steps').hidden = true; $('result').hidden = true; } } }
@@ -115,7 +107,7 @@ async function act(b, node) {
 }
 // Fills only what is blank. Details already on the page always win.
 async function enrich(auto, node) {
-  const lead = current; if (node) { node.disabled = true; node.textContent = 'Enriching'; }
+  const lead = current; if (node) { await allowSites(); node.disabled = true; node.textContent = 'Enriching'; }
   try {
     const e = await api('/enrich', lead), g = e.data, cp = (lead.companyProfile ||= {});
     if (lead !== current) return;
@@ -144,10 +136,10 @@ async function showLeads() {
   const v = $('view-leads'); v.replaceChildren(el('div', { className: 'ghost' }));
   try {
     const { leads } = await api('/leads/list');
-    const csv = async () => { const b = await (await call('/leads/csv')).blob(); const a = el('a', { href: URL.createObjectURL(b), download: 'sarvalens-leads.csv' }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); };
+    const csv = async () => { download('sarvalens-leads.csv', await api('/leads/csv'), 'text/csv'); };
     v.replaceChildren(el('div', { className: 'bar' }, el('div', { className: 'where' }, el('span', {}, 'On this computer'), el('b', {}, leads.length === 1 ? '1 saved lead' : leads.length + ' saved leads')), leads.length ? el('button', { onclick: csv }, 'Download CSV') : ''),
       ...(leads.length ? leads.map((l) => el('section', { className: 'card' }, el('h2', {}, l.clientName || l.companyName || l.clientEmail, el('span', { className: 'pill end' }, (l.score || '–') + ' / 10')),
-        el('p', { className: 'dim' }, [l.designation, l.companyName].filter(Boolean).join(', ')), l.enquiryFor ? el('p', {}, l.enquiryFor) : '', el('p', { className: 'dim' }, [l.mobile, l.clientEmail, l.savedAt].filter(Boolean).join('  ·  '))))
+        el('p', { className: 'dim' }, [l.designation, l.companyName].filter(Boolean).join(', ')), l.enquiryFor ? el('p', {}, l.enquiryFor) : '', el('p', { className: 'dim' }, [l.mobile, l.clientEmail, l.savedAt].filter(Boolean).join('  ·  ')), el('button', { className: 'quiet', onclick: async (e) => { if (!e.target.dataset.sure) { e.target.dataset.sure = 1; e.target.textContent = 'Delete this lead?'; return; } await api('/leads/delete', { id: Core.ident(l) }); e.target.closest('.card').remove(); } }, 'Delete')))
         : [el('p', { className: 'pagedim' }, 'No leads yet. Analyse a page, then press Save lead.')]));
   } catch (x) { v.replaceChildren(el('div', { className: 'notice' }, x.message)); }
 }
@@ -158,6 +150,6 @@ $('go').onclick = () => analyse(false);
 $('nav').onclick = showLeads;
 chrome.storage.onChanged.addListener((c) => {
   if (c.ui) { ui = upgrade(c.ui.newValue); applyLook(document.documentElement, ui); if (drawn) draw(...drawn); }
-  if (c.account && $('view-leads').hidden) { $('view-sign').replaceChildren(); gate(); }
+  if (c.activeWs && $('view-leads').hidden && !$('view-sign').querySelector('.progress, [aria-busy=true]')) { $('view-sign').replaceChildren(); gate(); }
 });
-loadUi().then((u) => { ui = u; applyLook(document.documentElement, ui); showMode(); gate(); ping(); setInterval(ping, 15000); });
+loadUi().then((u) => { ui = u; applyLook(document.documentElement, ui); showMode(); gate(); });

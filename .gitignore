@@ -1,9 +1,7 @@
 .env
 .env.*
-!.env.example
-data/
-.venv/
-__pycache__/
-.pytest_cache/
+node_modules/
+*.zip
+store-copy/
 Profile.json
 *.log

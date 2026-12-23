@@ -11,10 +11,18 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node --test tests/engine.test.js
       - env:
           GH_TOKEN: ${{ github.token }}
         run: |
           v=v$(jq -r .version extension/manifest.json)
           if gh release view "$v" >/dev/null 2>&1; then echo "$v is already published"; exit 0; fi
-          git archive --prefix=SarvaLens/ -o SarvaLens.zip HEAD app.py engine extension apps-script requirements.txt start.bat start.sh .env.example README.md LICENSE
-          gh release create "$v" SarvaLens.zip --target "$GITHUB_SHA" --title "SarvāLens ${v#v}" --notes "Download SarvaLens.zip, then follow the install steps in the README."
+          # manifest.json sits at the top of the zip, so Chrome accepts the zip itself.
+          (cd extension && zip -qr ../SarvaLens.zip .)
+          # The Chrome Web Store sets its own key and refuses files that contain one.
+          cp -r extension store-copy && jq 'del(.key)' extension/manifest.json > store-copy/manifest.json
+          (cd store-copy && zip -qr ../SarvaLens-web-store.zip .)
+          gh release create "$v" SarvaLens.zip SarvaLens-web-store.zip --target "$GITHUB_SHA" --title "SarvāLens ${v#v}" --notes-file .github/release-notes.md

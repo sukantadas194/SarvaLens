@@ -1,5 +1,4 @@
 // Shared by the panel and the settings page, so previews always show the real thing.
-const ENGINE = 'http://127.0.0.1:5000';
 
 // Everything from pages and AI is added as text, never as HTML.
 function el(tag, props = {}, ...kids) {
@@ -13,7 +12,7 @@ const ICONS = {
   client: 'M12 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM4 21c0-4 3.500-6 8-6s8 2 8 6', enquiry: 'M6 3h12v18H6zM9 8h6M9 12h6M9 16h4', openers: 'M4 5h16v11H9l-5 4zM8 9h8M8 12h5',
   sources: 'M10 14l4-4M8 11l-3 3a3.500 3.500 0 0 0 5 5l3-3M16 13l3-3a3.500 3.500 0 0 0-5-5l-3 3', actions: 'M13 3L5 13h6l-1 8 8-11h-6z',
   pin: 'M12 21s7-6.500 7-11.500A7 7 0 0 0 5 9.500C5 14.500 12 21 12 21zM12 7.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5z', gear: 'M12 5.500a6.500 6.500 0 1 0 0 13 6.500 6.500 0 0 0 0-13zM12 9.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM12 2.500v3M12 18.500v3M2.500 12h3M18.500 12h3M5.300 5.300l2.100 2.100M16.600 16.600l2.100 2.100M5.300 18.700l2.100-2.100M16.600 7.400l2.100-2.100', usage: 'M4 20V10M10 20V4M16 20v-7M21 20H3', icp: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 1v5M12 18v5M1 12h5M18 12h5',
-  layout: 'M4 5h16M4 12h16M4 19h16', enriched: 'M12 3l2.500 6.500L21 12l-6.500 2.500L12 21l-2.500-6.500L3 12l6.500-2.500z', look: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500S14 16 16 16h2a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
+  layout: 'M4 5h16M4 12h16M4 19h16', data: 'M4 6c0-4 16-4 16 0v12c0 4-16 4-16 0zM4 6c0 4 16 4 16 0M4 12c0 4 16 4 16 0', enriched: 'M12 3l2.500 6.500L21 12l-6.500 2.500L12 21l-2.500-6.500L3 12l6.500-2.500z', look: 'M12 3a9 9 0 1 0 0 18c2 0 2-1.500 1.500-2.500S14 16 16 16h2a3 3 0 0 0 3-3c0-5.500-4-10-9-10zM8 10h.01M12 7h.01M16 10h.01', grip: 'M9 6h.01M15 6h.01M9 12h.01M15 12h.01M9 18h.01M15 18h.01',
 };
 function icon(name, size = 16) {
   const ns = 'http://www.w3.org/2000/svg', s = document.createElementNS(ns, 'svg'), p = document.createElementNS(ns, 'path');
@@ -23,27 +22,8 @@ function icon(name, size = 16) {
 const webUrl = (u) => { try { const x = new URL(/^https?:/i.test(u) ? u : 'https://' + u); return /^https?:$/.test(x.protocol) ? x.href : ''; } catch { return ''; } };
 const link = (u, label) => webUrl(u) ? el('a', { href: webUrl(u), target: '_blank', rel: 'noreferrer' }, label || u.replace(/^https?:\/\/(www\.)?/, '').replace(/\/$/, '')) : u;
 function toast(t) { let n = document.getElementById('toast'); if (!n) document.body.append(n = el('div', { id: 'toast', role: 'status' })); n.textContent = t; n.classList.add('show'); clearTimeout(toast.t); toast.t = setTimeout(() => n.classList.remove('show'), 2400); }
+function download(name, text, type) { const a = el('a', { href: URL.createObjectURL(new Blob([text], { type })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 const copy = (t) => navigator.clipboard.writeText(t).then(() => toast('Copied'), () => toast('Chrome blocked copying'));
-
-// ---------- engine ----------
-async function call(path, body) {
-  let r;
-  try { r = await fetch(ENGINE + path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) }); }
-  catch { throw new Error('The SarvāLens engine isn’t running. Double-click start.bat in the SarvaLens folder, then try again.'); }
-  if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'The engine returned an error.');
-  return r;
-}
-const api = async (path, body) => (await call(path, body)).json();
-async function stream(path, body, onEvent) {
-  const reader = (await call(path, body)).body.pipeThrough(new TextDecoderStream()).getReader();
-  let buf = '';
-  for (;;) {
-    const { value, done } = await reader.read();
-    if (done) return;
-    buf += value; const lines = buf.split('\n'); buf = lines.pop();
-    for (const l of lines.filter(Boolean)) if (onEvent(JSON.parse(l)) === false) { reader.cancel(); return; }
-  }
-}
 
 // ---------- colour ----------
 const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
@@ -171,30 +151,38 @@ function actionButton(ui, b, onAction, d) {
   n.style.setProperty('--b', c); n.style.setProperty('--bi', inkOn(c)); return n;
 }
 
-// ---------- sign in ----------
+// ---------- first run: one key, one email ----------
+// Must be the first thing a click does, because Chrome only shows its question right after a click.
+const allowSites = () => chrome.permissions.request({ origins: ['https://*/*'] }).catch(() => false);
+const pasteBox = (props) => el('textarea', { className: 'secret', rows: 1, spellcheck: false, autocomplete: 'off', ...props });
 async function signInForm(box, onDone) {
-  const [{ canImport }, me] = await Promise.all([api('/workspace'), chrome.identity.getProfileUserInfo({ accountStatus: 'ANY' }).catch(() => ({}))]);
-  const f = (id, label, props) => { const i = el('input', { id: 'si-' + id, ...props }); return [i, el('label', { className: 'field' }, el('span', {}, label), i)]; };
-  const [mail, mailF] = f('mail', 'Work email', { type: 'email', value: me.email || '', autocomplete: 'email', required: true });
-  const [name, nameF] = f('name', 'Your name', { autocomplete: 'name' });
-  const [title, titleF] = f('title', 'Your job title', { autocomplete: 'organization-title' });
-  const [site, siteF] = f('site', 'Company website', { placeholder: 'yourcompany.com' });
+  const [{ hasKey }, me] = await Promise.all([api('/workspace'), chrome.identity.getProfileUserInfo({ accountStatus: 'ANY' }).catch(() => ({}))]);
+  const f = (id, label, i) => { i.id = 'si-' + id; return [i, el('label', { className: 'field' }, el('span', {}, label), i)]; };
+  const [key, keyF] = f('key', 'Paste your key', pasteBox({ placeholder: 'gsk_…' }));
+  const [mail, mailF] = f('mail', 'Work email', el('input', { type: 'email', value: me.email || '', autocomplete: 'email', required: true }));
+  const [name, nameF] = f('name', 'Your name, to sign messages', el('input', { autocomplete: 'name' }));
+  const [site, siteF] = f('site', 'Company website', el('input', { placeholder: 'yourcompany.com' }));
   const free = () => { siteF.hidden = !/@(gmail|googlemail|yahoo|ymail|outlook|hotmail|live|icloud|me|proton|protonmail|zoho|rediffmail|aol)\./i.test(mail.value); };
   mail.oninput = free; free();
-  const msg = el('p', { className: 'notice', role: 'alert', hidden: true }), go = el('button', { className: 'primary', type: 'submit' }, 'Sign in and research my company');
-  const old = canImport ? el('button', { className: 'quiet', type: 'button', onclick: () => run(true) }, 'Use my old Profile.json instead') : '';
-  async function run(importOld) {
-    msg.hidden = true; go.disabled = true;
+  const msg = el('p', { className: 'notice', role: 'alert', hidden: true }), go = el('button', { className: 'primary', type: 'submit' }, 'Start');
+  const step = (n, title, ...kids) => el('fieldset', {}, el('legend', {}, el('i', { 'aria-hidden': 'true' }, n), title), kids);
+  async function run() {
+    const allowed = allowSites(); msg.hidden = true; go.disabled = true; box.firstChild.ariaBusy = 'true'; go.textContent = 'Checking';
     try {
-      let { workspace } = await api('/workspace/signin', { email: mail.value, name: name.value, title: title.value, website: siteF.hidden ? '' : site.value });
-      if (importOld) { ({ workspace } = await api('/workspace/import')); return onDone(workspace); }
+      await allowed;
+      if (key.value.trim()) { await api('/keys/paste', { text: key.value }); hasKeyNow = true; }
+      if (!hasKeyNow) throw new Error('Paste your free key first.');
+      const { workspace } = await api('/workspace/signin', { email: mail.value, name: name.value, website: siteF.hidden ? '' : site.value });
       if (workspace.ready) return onDone(workspace);
       box.replaceChildren(await buildProgress('all', false, onDone));
-    } catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; }
+    } catch (e) { msg.textContent = e.message; msg.hidden = false; go.disabled = false; go.textContent = 'Start'; box.firstChild.ariaBusy = 'false'; }
   }
-  box.replaceChildren(el('form', { className: 'signin', onsubmit: (e) => { e.preventDefault(); run(false); } },
-    el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, 'Sign in to SarvāLens'),
-    el('p', {}, 'Your email domain tells SarvāLens which company you sell for. It then researches your company and who to sell to.'), mailF, siteF, nameF, titleF, msg, go, old));
+  let hasKeyNow = hasKey;
+  box.replaceChildren(el('form', { className: 'signin', onsubmit: (e) => { e.preventDefault(); run(); } },
+    el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, hasKey ? 'Sign in to SarvāLens' : 'Set up SarvāLens'),
+    hasKey ? '' : step('1', 'Get your free key', el('p', {}, 'Open Groq, sign in with Google, press Create API Key, then copy the key.'), el('a', { className: 'primary', href: 'https://console.groq.com/keys', target: '_blank', rel: 'noreferrer' }, 'Get a free key'), keyF),
+    step(hasKey ? '1' : '2', 'Say who you are', el('p', {}, 'SarvāLens finds your company from your email address, then learns what you sell and who buys it.'), mailF, siteF, nameF), msg, go,
+    el('p', { className: 'dim' }, 'Chrome will ask if SarvāLens may read websites. That lets it look up company sites. The page you’re on is read only when you press Analyse. If you choose Deny, it still works, with less company detail.')));
 }
 async function buildProgress(what, replace, onDone) {
   const list = el('ul', { className: 'progress' }), wrap = el('div', { className: 'signin' }, el('img', { src: 'logo.svg', alt: '', width: 64, height: 64 }), el('h1', {}, what === 'icp' ? 'Preparing your ICP' : 'Researching your company'), list);

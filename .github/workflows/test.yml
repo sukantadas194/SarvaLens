@@ -7,29 +7,11 @@ permissions:
   contents: read
 jobs:
   test:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest, macos-latest]
-        python: ["3.10", "3.13"]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-node@v4
         with:
-          python-version: ${{ matrix.python }}
-      - run: pip install -r requirements.txt
-      - run: python -m pytest -q
-      - name: Start it the way people do (Windows)
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Start-Process cmd -ArgumentList '/c', 'start.bat' -WindowStyle Hidden
-          foreach ($i in 1..60) { try { if ((Invoke-RestMethod http://127.0.0.1:5000/health).ok) { 'Engine is up'; exit 0 } } catch { Start-Sleep 3 } }
-          throw 'start.bat did not start the engine'
-      - name: Start it the way people do (Mac and Linux)
-        if: runner.os != 'Windows'
-        run: |
-          ./start.sh > engine.log 2>&1 &
-          for i in $(seq 60); do curl -fs http://127.0.0.1:5000/health && exit 0; sleep 3; done
-          cat engine.log; exit 1
+          node-version: 22
+      - run: node --test tests/engine.test.js
+      - run: for f in extension/*.js; do node --check "$f"; done
