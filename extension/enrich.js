@@ -93,6 +93,22 @@ const Enrich = (() => {
     const bits = String(d.clientName || '').trim().replace(/^(mr|ms|mrs|dr|er)\.?\s+/i, '').split(/\s+/).filter(Boolean), email = String(d.clientEmail || '').toLowerCase(), page = String(d.url || '');
     return { name: bits.join(' '), first: bits[0] || '', last: bits.length > 1 ? bits.at(-1) : '', email, domain: Core.hostOf(d.companyProfile?.website || Core.domainOf(email) || '.'), company: String(d.companyName || ''), linkedin: [d.linkedin, d.clientLinkedin, page].find((u) => /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(u || '')) || '' };
   }
+  // Did the service answer about the person we asked for? A shared surname and first letter, or every part of the shorter name, is enough.
+  const plain = (s) => (String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().match(/[\p{L}\p{N}]+/gu) || []).filter((x) => !/^(mr|ms|mrs|dr|er|prof|sri|smt|jr|sr)$/.test(x));
+  function samePerson(a, b, exact) {
+    const x = plain(a), y = plain(b); if (!x.length || !y.length) return true; const [s, l] = x.length <= y.length ? [x, y] : [y, x], hit = (p, q) => p === q || ((p.length === 1 || q.length === 1) && p[0] === q[0]);
+    if (s.every((p) => l.some((q) => hit(p, q))) && s.some((p) => p.length > 1 && l.includes(p))) return true; return x.length > 1 && y.length > 1 && x.at(-1) === y.at(-1) && (exact || x[0][0] === y[0][0]);
+  }
+  function sameCompany(f, w) {
+    const h = Core.hostOf(f.website || '.'), known = [], brand = (n) => Facts.brandWords(n); if (h && w.domain) known.push(Core.sameFirm(h, w.domain)); if (brand(f.company || '').length && brand(w.company).length) { const a = brand(f.company), b = brand(w.company); known.push(a[0] === b[0] || a.join('') === b.join('')); }
+    return !known.length || known.some(Boolean);
+  }
+  // Keeps only what belongs to this lead. The wrong person is refused outright, and a former employer's details are left out.
+  function vet(r, w) {
+    const f = r.found; if (!Object.keys(f).length) return r; const exact = !!(w.email || w.linkedin), right = samePerson(f.name, w.name, exact), firm = sameCompany(f, w);
+    if (!right || (!exact && !firm)) return { ...r, found: {}, note: 'Found someone else, so nothing was used' };
+    return firm ? r : { ...r, found: Object.fromEntries(Object.entries(f).filter(([k]) => !COMPANY.includes(k))) };
+  }
   const WHY = { 400: 'Not enough details to search', 401: 'Key not accepted', 402: 'Out of credits', 403: 'Not included in your plan, or key not accepted', 404: 'No match', 422: 'Not enough details to search', 429: 'Limit reached, try later' };
   async function one1(id, fn, keys, w) {
     const at = `enrich:${id}:${JSON.stringify(w)}`, hit = await Core.cacheGet(at, 7 * 86400e3); if (hit) return { ...hit, cached: true };
@@ -112,7 +128,7 @@ const Enrich = (() => {
   // Asks services in your order. Stops once an email and a phone are known, unless you chose to ask all.
   async function run(d) {
     const s = await settings(), w = identity(d), k = await Core.keys(), own = Object.fromEntries(s.custom.map((c) => [c.id, c])), label = (id) => own[id]?.name || SERVICES[id][0];
-    const use = s.order.filter((id) => !s.off.includes(id) && k[keyName(id)]), go = (id) => one1(id, own[id] ? custom(own[id]) : SERVICES[id][1], Core.listOf(k[keyName(id)]), w);
+    const use = s.order.filter((id) => !s.off.includes(id) && k[keyName(id)]), go = (id) => one1(id, own[id] ? custom(own[id]) : SERVICES[id][1], Core.listOf(k[keyName(id)]), w).then((r) => vet(r, w));
     if (!use.length) throw new Error('Add a key under Settings, Enrichment first.');
     if (!(w.email || w.linkedin || (w.last && (w.domain || w.company)))) throw new Error('Enrichment needs an email, a LinkedIn profile, or a full name with a company.');
     let results = [];
@@ -129,5 +145,5 @@ const Enrich = (() => {
     const want = positions.join(' ').toLowerCase(), rank = (x) => (/exec/.test(x.seniority) ? 2 : /senior/.test(x.seniority) ? 1 : 0) + (x.position && x.position.toLowerCase().split(/\W+/).some((w) => w.length > 3 && want.includes(w)) ? 2 : 0);
     return ((await r.json()).data?.emails || []).filter((x) => x.first_name && x.last_name).sort((a, b) => rank(b) - rank(a)).map((x) => ({ name: `${x.first_name} ${x.last_name}`, title: x.position_raw || x.position || '', email: x.value || '', phone: x.phone_number || '', linkedin: /^https:\/\/([\w-]+\.)?linkedin\.com\/in\//.test(x.linkedin) ? x.linkedin : '', source: 'https://hunter.io', by: 'Hunter' }));
   }
-  return { people, settings, save, status, check, run, keyName, test: { identity, anyShape, SERVICES } };
+  return { people, settings, save, status, check, run, keyName, test: { vet, samePerson, identity, anyShape, SERVICES } };
 })();

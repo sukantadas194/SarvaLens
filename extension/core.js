@@ -79,7 +79,13 @@ const Core = (() => {
   const none = { today: 0, month: 0, failed: 0, ms: 0 };
 
   // ---------- facts read directly from text, without AI ----------
-  const FREE_MAIL = new Set('gmail.com googlemail.com yahoo.com yahoo.co.in ymail.com hotmail.com outlook.com live.com msn.com aol.com proton.me protonmail.com icloud.com me.com zoho.com zohomail.in rediffmail.com gmx.com mail.com yandex.com'.split(' '));
+  const FREE_MAIL = new Set('gmail.com googlemail.com yahoo.com yahoo.co.in ymail.com hotmail.com outlook.com live.com msn.com aol.com proton.me protonmail.com icloud.com me.com zoho.com zohomail.in rediffmail.com gmx.com mail.com email.com yandex.com web.de t-online.de freenet.de qq.com 163.com 126.com sina.com sina.cn naver.com daum.net hanmail.net libero.it virgilio.it laposte.net orange.fr wanadoo.fr free.fr sfr.fr btinternet.com sky.com talktalk.net virginmedia.com comcast.net verizon.net att.net sbcglobal.net bellsouth.net cox.net charter.net bigpond.com optusnet.com.au sify.com fastmail.com hey.com duck.com pm.me tutanota.com tuta.io seznam.cz wp.pl o2.pl interia.pl uol.com.br bol.com.br terra.com.br mail.ru inbox.ru bk.ru list.ru mailinator.com'.split(' '));
+  const MAIL_BRAND = /^(yahoo|ymail|rocketmail|hotmail|outlook|live|msn|gmx|aol|icloud|yandex|zohomail|protonmail|rediffmail)\.(com|net|org|[a-z]{2}|com?\.[a-z]{2})$/;
+  const isFree = (d) => FREE_MAIL.has(d) || MAIL_BRAND.test(d);
+  // The company's own part of an address: mail.acme.co.in and acme.co.in belong together. Sites on a shared host don't.
+  const SHARED = /\.(github\.io|gitlab\.io|blogspot\.com|wordpress\.com|wixsite\.com|webflow\.io|vercel\.app|netlify\.app|myshopify\.com|square\.site|business\.site|weebly\.com|herokuapp\.com|pages\.dev|web\.app|onmicrosoft\.com|zohosites\.(?:com|in)|godaddysites\.com)$/;
+  const baseOf = (h) => { const p = String(h || '').toLowerCase().replace(/^www\./, '').split('.'); return SHARED.test('.' + p.join('.')) ? p.join('.') : p.slice(p.length > 2 && p.at(-1).length === 2 && /^(co|com|org|net|gov|ac|edu|gen|firm|ind|or|ne|go|res|nic|ltd|plc)$/.test(p.at(-2)) ? -3 : -2).join('.'); };
+  const sameFirm = (a, b) => !!a && !!b && (a === b || (!isFree(baseOf(a)) && baseOf(a) === baseOf(b)));
   const EMAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, isEmail = (s) => /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/.test(s);
   const GSTIN = /\b\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]\b/g;
   const MOBILE = /(?<!\d)(?:\+?91[\s-]?|0)?([6-9]\d{4}[\s-]?\d{5})(?!\d)/g;
@@ -92,15 +98,27 @@ const Core = (() => {
 
   const { gstinOk } = Facts;
   // Drops quoted history. In a forwarded mail, keeps the forwarded part, which holds the enquiry.
-  function latestMessage(body) {
+  // The four lines Outlook puts above an earlier message: From, Sent, To and Subject.
+  const HEADER = /^[ \t*]*From:[ \t*]*(\S.*)\n(?:.*\n){0,2}?[ \t*]*(?:Sent|Date):.*\n(?:.*\n){0,4}?[ \t*]*(?:To|Subject):.*(?:\n[ \t*]*(?:To|Cc|Subject|Importance):.*)*/im;
+  // Where the quoted history starts. “On 5 January we need 20 pumps” is a request, so the line must hold a date or an address and end in “wrote:”.
+  function quoteAt(body) {
+    const spots = [body.match(/^[ \t]*(?:-{3,}\s*Original Message\s*-{3,}|_{10,})[ \t]*$/im)?.index, body.match(HEADER)?.index].filter((x) => x !== undefined), lines = body.split('\n');
+    for (let i = 0, at = 0; i < lines.length; at += lines[i++].length + 1) {
+      if (!/^\s*On\b/i.test(lines[i])) continue; let t = lines[i], n = i;
+      while (!/wrote:\s*$/i.test(t) && ++n < i + 4 && n < lines.length && lines[n].trim() && !/^\s*On\b/i.test(lines[n])) t += ' ' + lines[n];
+      if (/wrote:\s*$/i.test(t) && t.length < 320 && /\d|@/.test(t)) { spots.push(at); break; }
+    }
+    return spots.filter((x) => body.slice(0, x).trim()).sort((a, b) => a - b)[0];
+  }
+  const isForward = (title) => /^\s*(?:re:\s*)?(?:fwd?|fw)\s*:/i.test(title || '');
+  function latestMessage(body, title) {
     body = (body || '').replace(/\r/g, '');
-    const f = body.match(/-{5,}\s*Forwarded message\s*-{5,}/i); if (f) body = body.slice(f.index + f[0].length);
-    const q = body.match(/^(?:On .{5,200}wrote:|-{3,}\s*Original Message\s*-{3,}|_{10,})\s*$/ims);
-    if (q && body.slice(0, q.index).trim()) body = body.slice(0, q.index);
+    const f = body.match(/-{5,}\s*Forwarded message\s*-{5,}/i), h = !f && isForward(title) && body.match(HEADER); if (f || h) { const x = f || h; body = body.slice(x.index + x[0].length); }
+    const q = quoteAt(body); if (q !== undefined) body = body.slice(0, q);
     return body.split('\n').filter((l) => !l.startsWith('>')).join('\n').trim();
   }
-  function forwardedSender(body) {
-    const m = (body || '').match(/Forwarded message[\s\S]{0,60}?From:\s*(.*?)<?([\w.+-]+@[\w.-]+\w)>?/i);
+  function forwardedSender(body, title) {
+    body = (body || '').replace(/\r/g, ''); const m = body.match(/Forwarded message[\s\S]{0,60}?From:\s*(.*?)<?([\w.+-]+@[\w.-]+\w)>?/i) || (isForward(title) && body.match(HEADER)?.[1].match(/^(.*?)[<\[]?(?:mailto:)?([\w.+-]+@[\w.-]+\w)[>\]]?/i));
     return m ? [m[1].replace(/^[ "<]+|[ "<]+$/g, ''), m[2].toLowerCase()] : ['', ''];
   }
   // Name, role and company from the lines under "Regards", told apart so a person is never the company.
@@ -116,12 +134,13 @@ const Core = (() => {
     return out;
   }
   function contacts(text) {
-    const mobiles = uniq([...text.matchAll(MOBILE)].map((m) => digits(m[1])));
+    const abroad = []; let local = text.replace(/\+(?!\s?91[ -]?[6-9])\d[\d ().-]{7,17}\d/g, (m) => { const d = digits(m); if (d.length > 8 && d.length < 16) abroad.push('+' + d); return ' '.repeat(m.length); });
+    const mobiles = uniq([...[...local.matchAll(MOBILE)].filter((m) => !Facts.labelled(local, m.index)).map((m) => digits(m[1])), ...abroad]);
     return { mobiles, landlines: uniq([...text.matchAll(LANDLINE)].filter((m) => !mobiles.includes((m[1] + m[2]).slice(-10))).map((m) => m[1] + '-' + m[2])),
       emails: uniq((text.match(EMAIL) || []).map((e) => e.toLowerCase().replace(/\.+$/, ''))), gstins: uniq((text.toUpperCase().match(GSTIN) || []).filter(gstinOk)) };
   }
-  const domainOf = (email) => { const d = String(email || '').includes('@') ? email.split('@').pop().toLowerCase().trim() : ''; return FREE_MAIL.has(d) ? '' : d; };
-  const hostOf = (u) => { try { return new URL(/\/\//.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, ''); } catch { return ''; } };
+  const domainOf = (email) => { const d = String(email || '').includes('@') ? email.split('@').pop().toLowerCase().trim() : ''; return isFree(d) ? '' : d; };
+  const hostOf = (u) => { try { const h = new URL(/\/\//.test(u) ? u : 'https://' + u).hostname.replace(/^www\./, ''); return /[\p{L}\p{N}]\.[\p{L}\p{N}]/u.test(h) ? h : ''; } catch { return ''; } }; // “.” is not a company
 
   // Word and Excel files are zipped XML, which the browser can open by itself.
   const bytes = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
@@ -155,7 +174,7 @@ const Core = (() => {
       const z = await unzip(bytes(a.data), /^xl\/(sharedStrings\.xml|worksheets\/sheet[1-3]\.xml)$/), shared = [...(z['xl/sharedStrings.xml'] || '').matchAll(/<si>([\s\S]*?)<\/si>/g)].map((m) => xml(m[1]));
       text = Object.keys(z).filter((k) => k.includes('sheet') && !k.includes('shared')).sort().map((k) => [...z[k].matchAll(/<row[^>]*>([\s\S]*?)<\/row>/g)].slice(0, 200).map((r) => [...r[1].matchAll(/<c([^>]*)>([\s\S]*?)<\/c>/g)].map((c) => { const val = xml((c[2].match(/<v>([\s\S]*?)<\/v>|<t[^>]*>([\s\S]*?)<\/t>/) || [''])[0]); return /t="s"/.test(c[1]) ? shared[+val] || '' : val; }).filter(Boolean).join(' | ')).join('\n')).join('\n');
     } else if (/\.(txt|csv)$/.test(low)) text = new TextDecoder().decode(bytes(a.data));
-    return { text: text ? `[${name}]\n${text.slice(0, 5000)}` : '' };
+    return { text: text ? `[${name}]\n${text.slice(0, 5000)}` : '', cut: text.length > 5000 };
   }
 
   // ---------- AI, with automatic fallback ----------
@@ -190,9 +209,10 @@ const Core = (() => {
     if (r.headers.get('x-ratelimit-limit-requests')) limits[id] = [+r.headers.get('x-ratelimit-remaining-requests'), +r.headers.get('x-ratelimit-limit-requests')];
     count(service, r.ok, performance.now() - t);
     if (!r.ok) {
-      const bad = [401, 402, 403].includes(r.status) || (await r.text()).includes('API key not valid');
-      paused.set(bad ? keyId : id, Date.now() + (bad ? 3600e3 : 60e3));
-      problem[keyId] = bad ? 'Key not accepted' : r.status === 413 ? 'Too long for this plan' : [429, 503].includes(r.status) ? 'Busy, retrying in a minute' : 'Error ' + r.status;
+      const said = await r.text().catch(() => ''), bad = [401, 402, 403].includes(r.status) || said.includes('API key not valid');
+      const wait = parseInt(r.headers.get('retry-after'), 10) * 1000 || 0, spent = r.status === 429 && (wait > 300e3 || /per day|daily|PerDay|\bTPD\b|\bRPD\b/i.test(said));
+      paused.set(bad ? keyId : id, Date.now() + (bad ? 3600e3 : spent ? Math.min(Math.max(wait, 1800e3), 6 * 3600e3) : Math.min(Math.max(wait, 60e3), 300e3)));
+      problem[keyId] = bad ? r.status === 402 ? 'Out of credits' : 'Key not accepted' : spent ? 'Daily limit reached' : r.status === 413 ? 'Too long for this plan' : [429, 503].includes(r.status) ? 'Busy, retrying in a minute' : 'Error ' + r.status;
       throw new AIError(service + ': ' + problem[keyId].toLowerCase());
     }
     let text; try { text = (read(await r.json()) || '').trim(); } catch { text = ''; }
@@ -253,6 +273,7 @@ const Core = (() => {
     const t = performance.now();
     try {
       const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(7000) });
+      if (r.ok && /^http:/.test(r.url) && isPublic(r.url.replace(/^http:/, 'https:'))) return { insecure: true }; // it sends visitors to an address without https, which is never read
       if (!r.ok || !isPublic(r.url) || !(r.headers.get('content-type') || '').includes('html')) return null;
       return htmlText((await r.text()).slice(0, 1.5e6), r.url, performance.now() - t);
     } catch { return null; }
@@ -263,11 +284,12 @@ const Core = (() => {
     try { const r = await fetch(url, { credentials: 'omit', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(4000) }), type = (r.headers.get('content-type') || '').split(';')[0]; if (!r.ok || !/^image\/(png|jpeg|webp|x-icon|vnd\.microsoft\.icon|svg\+xml|gif)$/.test(type)) return ''; const b = new Uint8Array(await r.arrayBuffer()); if (b.length < 70 || b.length > 80000) return ''; let t = ''; for (const x of b) t += String.fromCharCode(x); return `data:${type};base64,${btoa(t)}`; } catch { return ''; }
   }
   async function site(domain, want = /contact|about/i, limit = 2, cap = 1800) {
-    const home = await page(`https://${domain}/`) || await page(`https://www.${domain}/`); if (!home) return [];
-    const host = new URL(home.url).hostname, path = (u) => new URL(u).pathname;
-    const more = uniq(home.links.filter((u) => new URL(u).hostname === host && want.test(path(u))).map((u) => u.split('#')[0])).sort((a, b) => /about|contact/i.test(path(b)) - /about|contact/i.test(path(a)));
+    const tries = []; let home = null; for (const u of [`https://${domain}/`, `https://www.${domain}/`]) { const x = await page(u); if (x?.text !== undefined) { home = x; break; } tries.push(x); }
+    if (!home) return Object.assign([], { insecure: tries.some((x) => x?.insecure) });
+    const host = hostOf(home.url), path = (u) => new URL(u).pathname;
+    const more = uniq(home.links.filter((u) => isPublic(u) && hostOf(u) === host && want.test(path(u))).map((u) => u.split('#')[0])).sort((a, b) => /about|contact/i.test(path(b)) - /about|contact/i.test(path(a)));
     const menu = uniq(more.map((u) => path(u).replace(/[-_/]+/g, ' ').trim())).join(', ').slice(0, 900);
-    const rest = (await Promise.all(more.slice(0, limit).map(page))).filter(Boolean).map((p) => ({ ...p, text: p.text.length > cap + 600 ? p.text.slice(0, cap) + '\n' + p.text.slice(-600) : p.text }));
+    const rest = (await Promise.all(more.slice(0, limit).map(page))).filter((x) => x?.text !== undefined).map((p) => ({ ...p, text: p.text.length > cap + 600 ? p.text.slice(0, cap) + '\n' + p.text.slice(-600) : p.text }));
     return [{ ...home, logo: home.icon ? await logoOf(home.icon) : '', text: (limit > 2 ? `Pages on this site: ${menu}\n` : '') + (home.text.length > cap + 1600 ? home.text.slice(0, cap + 700) + '\n' + home.text.slice(-900) : home.text) }, ...rest];
   }
   // A search key gives the best results. Without one, the AI service's own web search is used.
@@ -298,23 +320,25 @@ const Core = (() => {
   async function companySources(domain, name, positions) {
     const k = await keys(), quick = k.TAVILY_API_KEY || k.SERPER_API_KEY, out = new Map(), links = [], brand = name || domain.split('.')[0]; // the AI's own search is slower, so it is asked only once
     const add = (list) => { for (const s of list) if (s.raw && out.has(s.url)) out.get(s.url).raw ||= s.raw; else if (s.text && !out.has(s.url || s.title)) { out.set(s.url || s.title, { title: s.title, url: s.url, text: s.text, ...(s.raw ? { raw: s.raw } : {}), ...(s.logo ? { logo: s.logo } : {}), ...(s.summary ? { summary: true } : {}) }); } };
-    const who = name ? `"${name}"` : `"${brand}" ${domain}`, [pages, about] = await Promise.all([domain ? site(domain, PAGES, 8) : [], search(`${who} ${name ? domain : ''} company headquarters employees industry${quick ? '' : ' registration number founders'}`)]);
+    const who = name ? `"${name}"` : `"${brand}" ${domain}`, [pages, about] = await Promise.all([domain ? site(domain, PAGES, 8).then(async (x) => x.length || baseOf(domain) === domain ? x : site(baseOf(domain), PAGES, 8)) : [], search(`${who} ${name ? domain : ''} company headquarters employees industry${quick ? '' : ' registration number founders'}`)]);
     add(pages.sort((a, b) => mainPage(b.url) - mainPage(a.url))); add(about); for (const p of pages) links.push(...(p.links || []));
     const all = [...out.values()], text = all.map((s) => s.text).join('\n'), full = Facts.fullName(brand, text), own = pages.map((p) => p.text).join('\n');
-    const country = Facts.tldCountry(domain) || Facts.dialCountry(own) || Facts.countryOf(own.match(/(?:address|office|head ?quarters?|located|based in)[^\n]{0,10}\n?[^\n]{5,160}/i)?.[0]) || Facts.countryOf(text);
+    const country = Facts.tldCountry(domain) || Facts.dialCountry(own) || Facts.countryOf(own.match(/(?:address|office|head ?quarters?|located|based in)[^\n]{0,10}\n?[^\n]{5,160}/i)?.[0]) || Facts.mainCountry(text);
     if (quick) (await Promise.all([search(`"${full}" ${Facts.taxName(country)} ${country === 'IN' ? 'GST number CIN' : 'registration number'} ${Facts.countryName(country)}`, true), search(`"${full}" ${positions.slice(0, 5).join(' OR ')} site linkedin.com/in`), search(`"${full}" news expansion OR hiring OR project OR launch ${year}`)])).forEach(add);
     const list = [...out.values()]; for (const s of list) if (s.url) links.push(s.url);
     const tax = Facts.findTax(country, list, full, domain, own + ' ' + text) || null;
     const named = Facts.fullName(full, list.map((s) => s.text + ' ' + (s.raw || '')).join('\n'));
     for (const s of list) delete s.raw; // whole pages were only needed for the registration number
-    return { sources: list, country, full: named, tax, checks: pages[0]?.checks || [], social: Facts.socials(links), at: Date.now() };
+    return { sources: list, country, full: named, tax, checks: pages[0]?.checks || (pages.insecure ? [{ bad: 1, text: 'Their website has no secure (https) address, so it couldn’t be read' }] : []), social: Facts.socials(links), read: pages.length > 0, home: pages.length ? hostOf(pages[0].url) : '', at: Date.now() };
   }
 
   // ---------- your account, company profile and ICP ----------
   const TEXT = ['name', 'tagline', 'industry', 'businessType', 'description', 'valueProposition', 'headquarters', 'address', 'telephone', 'email', 'website', 'founded', 'companySize', 'gstin', 'sells', 'role', 'country'];
   const LISTS = ['differentiators', 'marketsServed', 'clients', 'certifications'];
   const ICP_LISTS = ['positions', 'seniority', 'departments', 'industries', 'companySizes', 'companyTypes', 'domesticLocations', 'internationalLocations', 'segments', 'painPoints', 'buyingSignals', 'auditFocus', 'keywords', 'exclusions'];
-  const str = (v, n = 600) => String(v ?? '').replace(/[ \t]+/g, ' ').trim().slice(0, n), arr = (v) => Array.isArray(v) ? v : [];
+  // An AI sometimes answers with parts, such as {city, state}. They are joined, so no result ever reads “[object Object]”.
+  const flat = (v) => v == null || typeof v === 'boolean' ? '' : typeof v === 'object' ? Object.values(v).map(flat).filter(Boolean).join(', ') : String(v);
+  const str = (v, n = 600) => flat(v).replace(/[ \t]+/g, ' ').trim().slice(0, n), arr = (v) => Array.isArray(v) ? v : [];
   const list = (v) => uniq(arr(v).map((x) => str(x, 160)).filter(Boolean)).slice(0, 40);
   const extra = (v) => arr(v).filter((x) => x && str(x.label)).slice(0, 30).map((x) => ({ label: str(x.label, 60), value: str(x.value) }));
   const pairs = (names, fn) => Object.fromEntries(names.map((n) => [n, fn(n)]));
@@ -325,32 +349,34 @@ const Core = (() => {
   const weightsOf = (w) => pairs(Object.keys(WEIGHTS), (f) => w && w[f] in WEIGHT ? w[f] : WEIGHTS[f]);
   const cleanIcp = (d) => ({ ...pairs(ICP_LISTS, (k) => list(d[k])), summary: str(d.summary, 900), dealSize: str(d.dealSize, 120), extra: extra(d.extra), weights: weightsOf(d.weights) });
   const current = async () => { const id = await get('activeWs', ''); return id ? get('ws:' + id, null) : null; };
+  const byId = async (id) => { const ws = await get('ws:' + id, null); if (!ws) throw new Error('This company profile is no longer here. Open Settings again.'); return ws; };
   const signedIn = async () => { const ws = await current(); if (!ws) throw new Error('Sign in first.'); return ws; };
+  const put = async (ws) => { ws.rev = Date.now(); await set('ws:' + ws.id, ws); return ws; }; // saves one company's profile and leaves the open one alone
   const store = async (ws) => { ws.rev = Date.now(); await chrome.storage.local.set({ ['ws:' + ws.id]: ws, activeWs: ws.id }); return ws; };
 
   async function signIn({ email = '', name = '', title = '', website = '' }) {
     email = str(email, 200).toLowerCase(); if (!isEmail(email)) throw new Error('Enter a valid email address.');
     const id = domainOf(email) || hostOf(website.trim());
-    if (!id || !id.includes('.') || FREE_MAIL.has(id)) throw new Error('This is a personal email. Add your company website so SarvāLens knows which company to research.');
+    if (!id || !id.includes('.') || isFree(id)) throw new Error('This is a personal email. Add your company website so SarvāLens knows which company to research.');
     const ws = await get('ws:' + id, null) || { id, company: cleanCompany({ website: id }), icp: cleanIcp({}), edited: { company: [], icp: [] }, ready: false }, old = ws.user?.email === email ? ws.user : {};
     ws.user = { email, name: str(name, 80) || old.name || '', title: str(title, 80) || old.title || '', phone: old.phone || '' };
     return store(ws);
   }
   // Remembers which fields you changed, so new research never overwrites them.
-  const saveWorkspace = ({ part, data = {} }) => inOrder(async () => {
-    const ws = await signedIn();
+  const saveWorkspace = ({ part, data = {}, id }) => inOrder(async () => {
+    const ws = id ? await byId(id) : await signedIn();
     if (part === 'user') { for (const k of ['name', 'title', 'phone']) if (k in data) ws.user[k] = str(data[k], 80); } else if (part === 'company' || part === 'icp') {
-      const next = (part === 'company' ? cleanCompany : cleanIcp)(data);
+      const next = (part === 'company' ? cleanCompany : cleanIcp)({ ...ws[part], ...data }); // only the fields sent are changed, so research that finished meanwhile stays
       ws.edited[part] = uniq([...ws.edited[part], ...Object.keys(next).filter((k) => JSON.stringify(next[k]) !== JSON.stringify(ws[part][k]))]); ws[part] = next;
     } else throw new Error('Unknown setting.');
-    return { workspace: await store(ws) };
+    return { workspace: await put(ws) };
   });
-  const merge = (part, found, replace, more = {}) => inOrder(async () => {
-    const ws = await signedIn(); if (replace) ws.edited[part] = [];
+  const merge = (id, part, found, replace, more = {}) => inOrder(async () => { // always the company the research was started for, even if you signed in to another meanwhile
+    const ws = await byId(id); if (replace) ws.edited[part] = [];
     const blank = (v) => !v || (Array.isArray(v) && !v.length);
     found.extra = ws[part].extra || []; if (part === 'icp') found.weights = weightsOf(ws.icp.weights);
     ws[part] = Object.fromEntries(Object.entries(found).map(([k, v]) => [k, ws.edited[part].includes(k) || (blank(v) && !blank(ws[part][k])) ? ws[part][k] : v]));
-    return store(Object.assign(ws, more));
+    return put(Object.assign(ws, more));
   });
   const homeOf = (ws) => ws.company.country && Facts.ISO.includes(ws.company.country) ? ws.company.country : Facts.countryOf(ws.company.headquarters) || Facts.countryOf(ws.company.address) || Facts.tldCountry(ws.id) || Facts.dialCountry(ws.company.telephone);
   // Who takes part in the purchase depends on what is sold.
@@ -368,7 +394,7 @@ const Core = (() => {
       const name = ws.company.name, [pages, about] = await Promise.all([site(domain, PAGES, 16, 5000), search(`${name || domain} ${domain} company headquarters founded employees customers`)]);
       let sources = [...pages, ...about]; if (!sources.length) { yield { stage: 'error', text: `Nothing could be read about ${domain}. You can fill in the profile yourself.` }; return; }
       yield { stage: 'facts', text: `Checking registration, size and customers` };
-      const text0 = sources.map((s) => s.text).join('\n'), full = Facts.fullName(name || domain.split('.')[0], text0), country = Facts.tldCountry(domain) || Facts.countryOf(ws.company.headquarters) || Facts.dialCountry(pages.map((p) => p.text).join('\n')) || Facts.countryOf(text0);
+      const text0 = sources.map((s) => s.text).join('\n'), full = Facts.fullName(name || domain.split('.')[0], text0), country = Facts.tldCountry(domain) || Facts.countryOf(ws.company.headquarters) || Facts.dialCountry(pages.map((p) => p.text).join('\n')) || Facts.mainCountry(text0);
       if (quick) sources = [...sources, ...(await Promise.all([search(`"${full}" ${Facts.taxName(country)} registration number ${Facts.countryName(country)}`, true), search(`"${full}" products services customers projects`), search(`"${full}" reviews OR clients OR news ${year}`)])).flat()];
       yield { stage: 'profile', text: `Reading ${sources.length} ${sources.length === 1 ? 'page' : 'pages'} for facts` };
       const factPages = [...sources].sort((a, b) => /about|contact|team|company/i.test(b.url) - /about|contact|team|company/i.test(a.url)), packed = pack(factPages, 2200, roomyNow ? 26000 : 11000), all = sources.map((s) => s.text + ' ' + (s.raw || '')).join('\n');
@@ -383,7 +409,7 @@ const Core = (() => {
       f.name = Facts.fullName(f.name || full, all); f.country = Facts.countryOf(f.headquarters) || country; f.gstin = Facts.findTax(f.country, sources, f.name, domain, f.headquarters + ' ' + f.address)?.value || '';
       f.businessType = Facts.kindOf({ name: f.name, said: f.businessType, gstin: f.gstin, size: f.companySize, text: all }).label; f.website ||= domain;
       const kinds = new Set(f.offerings.map((o) => o.type)); if (!/software/.test(f.sells) && kinds.size) f.sells = kinds.size > 1 ? 'products and services' : [...kinds][0] + 's';
-      ws = await merge('company', f, replace, { v: 5, ready: true, builtAt: Date.now(), logo: sources.find((s) => s.logo)?.logo || '', social: Facts.socials(pages.flatMap((p) => p.links || [])), sources: sources.filter((s) => s.url).slice(0, 20).map((s) => ({ title: s.title.slice(0, 120), url: s.url })) });
+      ws = await merge(domain, 'company', f, replace, { v: 5, ready: true, builtAt: Date.now(), logo: sources.find((s) => s.logo)?.logo || '', social: Facts.socials(pages.flatMap((p) => p.links || [])), sources: sources.filter((s) => s.url).slice(0, 20).map((s) => ({ title: s.title.slice(0, 120), url: s.url })) });
     }
     if (what !== 'company') {
       const c = ws.company, home = homeOf(ws), country = Facts.countryName(home) || 'their home country', base = c.headquarters || c.address || country, groups = uniq(c.offerings.map((o) => o.category).filter(Boolean)).slice(0, 5), top = (groups.length > 1 ? groups : c.offerings.map((o) => o.name)).slice(0, 4).join(', ') || c.industry || c.description.slice(0, 80), sells = c.sells || 'products and services', goods = /product/.test(sells);
@@ -395,7 +421,7 @@ const Core = (() => {
       const [draft] = await ask(fill(PROMPTS.icp, v), slow);
       yield { stage: 'review', text: 'Checking it against what you sell' };
       let final = draft; try { const [better] = await ask(fill(PROMPTS.review, { ...v, draft: JSON.stringify(draft) }), slow); if (cleanIcp(better).industries.length) final = { ...draft, ...better }; } catch { /* the draft is used */ }
-      ws = await merge('icp', Facts.sortPlaces(cleanIcp(final), home), replace, { v: 5 });
+      ws = await merge(domain, 'icp', Facts.sortPlaces(cleanIcp(final), home), replace, { v: 5 });
     }
     yield { stage: 'done', text: 'Ready', workspace: ws };
   }
@@ -408,11 +434,21 @@ const Core = (() => {
     if (field === 'mobile' || field === 'telephone') return digits(value).length >= 6 && digits(evidence).includes(digits(value).slice(-8));
     if (field === 'clientEmail') return low.includes(value.toLowerCase());
     if (field === 'website') { const h = hostOf(value); return !!h && low.includes(h); }
-    if (field === 'dateOfIncorporation' || field === 'companySize') { const n = value.replace(/,/g, '').match(/\d+/g) || [], e = low.replace(/,/g, ''); return n.length > 0 && n.every((x) => new RegExp(`(?<!\\d)0?${+x}(?!\\d)`).test(e)); }
+    if (field === 'companySize') { // “11 years” and “50 projects” don't make 11-50 employees: the numbers must stand together, beside a word for people
+      const n = value.replace(/,(?=\d{3})/g, '').match(/\d+/g) || [], e = low.replace(/(\d),(?=\d{3})/g, '$1'); if (!n.length) return false;
+      const near = /employ|people|person|staff|workforce|headcount|head count|team|members|professionals|workers|engineers|experts|associates|(?:company|organi[sz]ation|team) size|\bsize\b|strong\b/;
+      return [...e.matchAll(new RegExp(`(?<!\\d)${n.map(Number).join('\\s*(?:-|–|—|to|and)\\s*')}(?!\\d)`, 'g'))].some((m) => near.test(e.slice(Math.max(0, m.index - 45), m.index).split(/[.!?]\s/).pop() + ' ' + e.slice(m.index + m[0].length, m.index + m[0].length + 30).split(/[.!?,;]\s/)[0]));
+    }
+    if (field === 'dateOfIncorporation') { const n = value.replace(/,/g, '').match(/\d+/g) || [], e = low.replace(/,/g, ''); return n.length > 0 && n.every((x) => new RegExp(`(?<!\\d)0?${+x}(?!\\d)`).test(e)); }
     const skip = new Set(['pvt', 'ltd', 'private', 'limited', 'india', 'the', 'and']), want = [...tokens(value)].filter((t) => !skip.has(t)), have = tokens(low);
     return want.length > 0 && want.filter((t) => have.has(t)).length / want.length >= .7;
   }
-  const tidy = (d, shape) => pairs(shape, (k) => String(d[k] || '').replace(/\s+/g, ' ').replace(/^[ ,]+|[ ,]+$/g, ''));
+  // The parts of a place that the text really names. The state of a named city may be added by the AI, an invented city may not.
+  function placeIn(value, evidence) {
+    const parts = value.split(',').map((x) => x.trim()).filter(Boolean), low = evidence.toLowerCase(), kept = parts.filter((x) => new RegExp(`(?<![\\p{L}])${x.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?![\\p{L}])`, 'u').test(low)); if (!kept.length) return '';
+    const state = Facts.stateCode(kept.join(', ')), land = Facts.countryOf(kept.join(', ')); return parts.filter((x) => kept.includes(x) || (state && Facts.stateCode(x) === state) || (land && Facts.countryName(land).toLowerCase() === x.toLowerCase())).join(', ');
+  }
+  const tidy = (d, shape) => pairs(shape, (k) => flat(d[k] || '').replace(/\s+/g, ' ').replace(/^[ ,]+|[ ,]+$/g, ''));
   const MONTHS = 'January February March April May June July August September October November December'.split(' ');
   function fullDate(s) {
     let m = s.match(/^(\d{1,2})(?:st|nd|rd|th)?[\s-]+([A-Za-z]{3})[a-z]*\.?[\s,-]+(\d{4})$/), d, mon, y;
@@ -455,45 +491,69 @@ const Core = (() => {
   const judgedBy = async (ws) => (await hash([icpText(ws), ws.company.offerings.map((o) => o.name)])).slice(0, 16);
   const stem = (t) => new Set([...tokens(t)].map((w) => w.replace(/s+$/, '')).filter((w) => !['led', 'service', 'and'].includes(w))), within = (a, b) => [...a].every((x) => b.has(x));
   const offering = (ws, name) => { const n = stem(name); return n.size ? ws.company.offerings.find((o) => o.name.toLowerCase() === String(name).toLowerCase()) || ws.company.offerings.find((o) => { const s = stem(o.name); return within(s, n) || within(n, s); }) : null; };
+  // Emails that are nobody's business but yours. Auto leaves them alone; the button still works. Both can be switched off under Settings, Your data.
+  const privacy = async () => ({ internal: true, codes: true, ...await get('privacy', {}) });
+  const CODE_WORDS = '(?:one[- ]?time (?:pass(?:word|code)|code|pin)|\\botp\\b|(?:verification|security|log ?-?in|sign[- ]?in|access|authentication|confirmation) (?:code|pin)|pass ?code|2fa code|two[- ](?:factor|step)[^.\\n]{0,20}code)';
+  const CODES = new RegExp(`${CODE_WORDS}[^\\n]{0,60}?(?:\\bis\\b|:|-)\\s*[*]?(?:[a-z]{1,3}-)?\\d[\\d -]{2,8}\\d\\b|\\b\\d[\\d -]{2,8}\\d\\b[^\\n]{0,20}\\bis (?:your|the)\\b[^\\n]{0,40}${CODE_WORDS}|${CODE_WORDS}[\\s\\S]{0,160}?\\n[ \\t*]*(?:[A-Za-z]{1,3}-)?\\d[\\d -]{2,8}\\d[ \\t*]*(?:\\n|$)`, 'i'), RESET = /\b(?:reset|change|forgot(?:ten)?)\b[^.\n]{0,20}\bpassword\b|\bpassword reset\b|\bverify your (?:e-?mail|account|identity)\b|\b(?:new|unusual) sign[- ]?in\b/i;
+  async function holdBack(p, ws) {
+    if (p.kind !== 'email' || !ws) return ''; const set1 = await privacy(), own = (e) => { e = String(e || '').toLowerCase(); return e === ws.user.email || sameFirm(domainOf(e), ws.id); }, to = arr(p.recipients).filter(Boolean);
+    if (set1.internal && p.sender_email && own(p.sender_email) && to.every(own)) return 'internal';
+    return set1.codes && (CODES.test(`${p.title || ''}\n${String(p.text || '').slice(0, 3000)}`) || RESET.test(p.title || '')) ? 'code' : '';
+  }
   async function prepare(p, ws) {
-    const kind = ['email', 'linkedin', 'website'].includes(p.kind) ? p.kind : 'email', body = String(p.text || '').slice(0, 40000), files = [], email = kind === 'email', own = (e) => e === ws.user.email || domainOf(e) === ws.id;
-    let [fname, femail] = email ? forwardedSender(body) : ['', ''], text = email ? latestMessage(body) : body;
-    for (const a of (p.attachments || []).slice(0, 5)) try { const r = await attachment(a); if (r.text) text += '\n\n' + r.text; if (r.file && files.length < 3) files.push(r.file); } catch { /* an unreadable file is skipped */ }
+    const kind = ['email', 'linkedin', 'website'].includes(p.kind) ? p.kind : 'email', body = String(p.text || '').slice(0, 40000), files = [], email = kind === 'email', own = (e) => e === ws.user.email || sameFirm(domainOf(e), ws.id);
+    let [fname, femail] = email ? forwardedSender(body, p.title) : ['', ''], text = email ? latestMessage(body, p.title) : body; const main = text, extra = []; let cut = String(p.text || '').length > 40000;
+    for (const a of (p.attachments || []).slice(0, 5)) try { const r = await attachment(a); if (r.text) { extra.push(r.text); text += '\n\n' + r.text; } cut ||= !!r.cut; if (r.file && files.length < 3) files.push(r.file); } catch { /* an unreadable file is skipped */ }
     let sender = femail || String(p.sender_email || '').toLowerCase(); const ours = email && !!sender && own(sender);
     if (ours) { sender = (p.recipients || []).map((x) => String(x).toLowerCase()).find((x) => !own(x)) || ''; fname = ''; } // we wrote it, so the lead is the person it went to
     const c = ours ? { mobiles: [], landlines: [], emails: [], gstins: [] } : contacts(text), sig = email && !ours ? signature(text) : { name: '', designation: '', company: '' };
     const mode = ['inbound', 'outbound'].includes(p.mode) ? p.mode : !email || ours ? 'outbound' : 'inbound';
     const facts = { subject: String(p.title || '').slice(0, 200), email: sender || (kind === 'website' && c.emails[0]) || '', name: sig.name || fname || (ours ? '' : String(p.sender_name || '')), designation: sig.designation, company: sig.company, contacts: c, ours };
-    return { kind, mode, text, facts, files, domain: kind === 'website' ? hostOf(p.url || '') : domainOf(sender) };
+    return { kind, mode, text, main, attached: extra.join('\n\n'), cut, facts, files, domain: kind === 'website' ? hostOf(p.url || '') : domainOf(sender) };
   }
-  async function leadStep(ws, { kind, mode, text, facts, files }) {
+  // A long email is shortened in the middle, never at the end where the signature is, and attachments always get a share of the room.
+  function fit(main, attached, room) {
+    const a = attached.slice(0, Math.max(room * .4, room - main.length)), left = Math.floor(room - a.length), m = main.length > left ? main.slice(0, Math.floor(left * .75)) + '\n[…]\n' + main.slice(-Math.floor(left * .25)) : main;
+    return { text: m + (a ? '\n\n' + a : ''), cut: main.length > left || attached.length > a.length };
+  }
+  async function leadStep(ws, w) {
+    let { files } = w; const { kind, mode, text, facts } = w, unread = files.length;
     const c = ws.company, room = roomy(await keys()) ? 1 : .6, who = { email: facts.ours ? 'RECIPIENT, because our own team wrote this email' : 'SENDER', linkedin: 'person whose profile this is', website: 'company that owns this website and its contact person' }[kind];
-    const [raw, model] = await ask(fill(PROMPTS.lead, { seller: `${c.name || ws.id}: ${c.valueProposition || c.description.slice(0, 300)}`, us: c.name || ws.id, who, what: { email: 'email', linkedin: 'LinkedIn profile', website: 'website' }[kind],
+    const sent = fit(w.main ?? text, w.attached || '', 9000 * room), prompt = fill(PROMPTS.lead, { seller: `${c.name || ws.id}: ${c.valueProposition || c.description.slice(0, 300)}`, us: c.name || ws.id, who, what: { email: 'email', linkedin: 'LinkedIn profile', website: 'website' }[kind],
       direction: mode === 'inbound' ? 'INBOUND. They contacted us. Focus on what they asked for.' : 'OUTBOUND. We are approaching them. Focus on why they would need us and how to open the conversation. Do not call it an enquiry.',
-      catalogue: catalogue(ws, room), ratings: INTEREST_SHAPE, facts: JSON.stringify(facts), text: text.slice(0, 9000 * room) }), { files, prefer: 'openai/gpt-oss-120b' });
+      catalogue: catalogue(ws, room), ratings: INTEREST_SHAPE, facts: JSON.stringify(facts), text: sent.text }), more = { prefer: 'openai/gpt-oss-120b' };
+    let got; // only Gemini reads pictures. When it can't, the text is still worked on
+    try { got = await ask(prompt, { ...more, files, ...(files.length && text.trim().length > 14 ? { wait: 0 } : {}) }); } catch (e) { if (!files.length || text.trim().length < 15) throw e; files = []; got = await ask(prompt, more); }
+    const [raw, model] = got;
     const out = tidy(raw, ['promotional', 'clientName', 'designation', 'mobile', 'telephone', 'clientEmail', 'location', 'address', 'companyName', 'companyWebsite', 'enquiryFor', 'conclusion']), removed = [], seen = JSON.stringify(facts) + '\n' + text;
-    if (!files.length) for (const f of ['clientName', 'designation', 'mobile', 'telephone', 'clientEmail', 'address', 'companyName']) if (out[f] && !supported(f, out[f], seen)) { removed.push(f); out[f] = ''; } // facts read from a picture can't be checked against text
+    if (!files.length) for (const f of ['clientName', 'designation', 'mobile', 'telephone', 'clientEmail', 'address', 'companyName']) if (out[f] && !supported(f, out[f], seen)) { removed.push(f); out[f] = ''; }
+    if (!files.length && out.location) { const real = placeIn(out.location, seen); if (!real) removed.push('location'); out.location = real; } // facts read from a picture can't be checked against text
     out.promotional = out.promotional.toUpperCase() === 'YES' ? 'YES' : 'NO';
-    out.mobile = out.mobile ? (/^\+(?!91)/.test(out.mobile) ? '+' + digits(out.mobile) : digits(out.mobile).slice(-10)) : facts.contacts.mobiles[0] || '';
+    const spotsOf = (d) => [...text.matchAll(/\+?\d[\d ().-]{6,18}\d/g)].filter((m) => digits(m[0]).includes(d));
+    if (out.mobile && !files.length) { const d = digits(out.mobile).slice(-8), spots = spotsOf(d); if (spots.length && spots.every((m) => Facts.labelled(text, m.index))) out.mobile = ''; } // an order number is not a phone number
+    let written = out.mobile || facts.contacts.mobiles[0] || ''; if (written) written = spotsOf(digits(written).slice(-8)).map((m) => m[0]).find((x) => /^(\+|00)/.test(x)) || written; // the country code as they wrote it
+    const where = Facts.countryOf(out.location) || Facts.countryOf(out.address) || Facts.tldCountry(domainOf(facts.email));
+    out.mobile = Facts.mobile(written, where, homeOf(ws));
     out.telephone ||= facts.contacts.landlines[0] || ''; out.clientEmail ||= facts.email; out.clientName ||= facts.name; out.designation ||= facts.designation; out.companyName ||= facts.company;
     const r0 = raw.recommendedSolution && typeof raw.recommendedSolution === 'object' ? raw.recommendedSolution : {}, rs = tidy(r0, ['matchType', 'clientRequirement', 'gapAnalysis', 'recommendation']);
     const picked = arr(r0.products).map((n) => stem(n)).filter((n) => n.size);
     rs.products = c.offerings.filter((o) => { const s = stem(o.name); return picked.some((n) => within(s, n) || within(n, s)); }).slice(0, 6).map(({ name, category, details }) => ({ name, category, details })); // facts come from your profile, not from the AI
     rs.ourProduct = rs.products.map((x) => x.name).join(', '); if (!rs.products.length) rs.matchType = 'NOT AVAILABLE';
     out.recommendedSolution = rs; out.talkingPoints = arr(raw.talkingPoints).slice(0, 3).map((t) => String(t).slice(0, 220));
-    return { out, interest: raw.interest && typeof raw.interest === 'object' ? raw.interest : {}, removed, model };
+    return { out, written, interest: raw.interest && typeof raw.interest === 'object' ? raw.interest : {}, removed, model, cut: sent.cut || w.cut, skipped: unread - files.length };
   }
   async function companyStep(ws, domain, name, first, again) {
-    const who = domain || name.toLowerCase(), key = `company:5:${who}`, hit = again ? null : await cacheGet(key, Infinity); if (hit) return hit;
+    const who = domain || name.toLowerCase(), key = `company:5:${who}`, hit = await cacheGet(key, Infinity), facts1 = (c) => parseInt(String(c.profile?.confidence || '').match(/(\d+) of/)?.[1], 10) || 0;
+    if (hit && !again && !((facts1(hit) < 3 || hit.read === false) && Date.now() - (hit.at || 0) > DAY)) return { ...hit, key }; // research that found very little is tried again after a day
     const positions = ws.icp.positions.length ? ws.icp.positions : ['Founder', 'Director', 'CEO'], got = await companySources(domain, name, positions), sources = first ? [first, ...got.sources.filter((s) => s.url !== first.url)] : got.sources, room = roomy(await keys());
-    if (!sources.length) return { profile: { companyName: name, website: domain, country: Facts.tldCountry(domain) }, people: [], sources: [], evidence: [], checks: [], removed: [], model: '' };
+    if (!sources.length) return hit ? { ...hit, key } : { key, profile: { companyName: name, website: domain, country: Facts.tldCountry(domain) }, people: [], sources: [], evidence: [], checks: got.checks, removed: [], model: '' };
     const packed = pack(sources, sources.length > 10 ? 1100 : 1600, room ? 20000 : 12500), text = sources.map((s) => s.text).join('\n');
     const [raw, model] = await ask(fill(PROMPTS.company, { target: `${name} ${domain ? 'website ' + domain : ''}`.trim(), sources: packed, positions: positions.slice(0, 8).join(', ') }), { prefer: 'qwen/qwen3.8-27b' });
     const cp = tidy(raw, ['companyName', 'industry', 'description', 'headquarters', 'address', 'telephone', 'email', 'dateOfIncorporation', 'companySize', 'website']), removed = [];
     for (const f of ['companyName', 'headquarters', 'address', 'telephone', 'dateOfIncorporation', 'companySize', 'website']) if (cp[f] && !supported(f, cp[f], packed)) { removed.push(f); cp[f] = ''; }
     if (cp.email && !text.toLowerCase().includes(cp.email.toLowerCase())) cp.email = '';
     cp.companyName = Facts.fullName(cp.companyName || got.full || name, text); if (got.full.length > cp.companyName.length && Facts.brandWords(cp.companyName).every((x) => got.full.toLowerCase().includes(x))) cp.companyName = got.full; cp.offerings = list(raw.offerings).slice(0, 12); cp.coreProducts = cp.offerings.join(', ');
-    cp.dateOfIncorporation = fullDate(cp.dateOfIncorporation); if (hostOf(cp.website) === 'linkedin.com') cp.website = ''; cp.website ||= domain;
+    cp.dateOfIncorporation = fullDate(cp.dateOfIncorporation); if (hostOf(cp.website) === 'linkedin.com') cp.website = ''; cp.website ||= got.home || domain;
     cp.country = Facts.countryOf(cp.headquarters) || Facts.countryOf(cp.address) || got.country; const tax = got.tax && cp.country === got.country ? got.tax : Facts.findTax(cp.country, sources, cp.companyName, domain, cp.headquarters + ' ' + cp.address);
     Object.assign(cp, { gstin: tax?.value || '', gstSource: tax?.url || '', taxName: Facts.taxName(cp.country), taxLook: Facts.taxLook(cp.country) });
     const kind = Facts.kindOf({ name: cp.companyName, said: String(raw.entityType || ''), gstin: cp.gstin, size: cp.companySize, text }); Object.assign(cp, { businessType: kind.label, kindIcon: kind.icon, kind: kind.kind });
@@ -510,8 +570,8 @@ const Core = (() => {
     }
     cp.linked = uniq([...Object.values(cp.factSources), cp.gstSource].filter(Boolean));
     const linked = sources.filter((s) => s.url), used = linked.filter((s) => cp.linked.includes(s.url)), slim = (s) => ({ title: s.title.slice(0, 120), url: s.url });
-    const out = { profile: cp, people: people.slice(0, 8), sources: (used.length ? used : linked.slice(0, 3)).map(slim), evidence: sources.map((s) => ({ ...slim(s), text: s.text.slice(0, 1500) })), checks: got.checks, removed, model };
-    await cachePut(key, out); return out;
+    const out = { profile: cp, people: people.slice(0, 8), sources: (used.length ? used : linked.slice(0, 3)).map(slim), evidence: sources.map((s) => ({ ...slim(s), text: s.text.slice(0, 1500) })), checks: got.checks, removed, model, at: Date.now(), read: domain ? got.read : undefined }, best = hit && facts1(hit) > facts1(out) ? { ...hit, at: Date.now(), read: out.read } : out;
+    await cachePut(key, best); return { ...best, key };
   }
   // Judges the lead against your ICP and, for people you approach, finds what you could offer them.
   async function assessStep(ws, d, comp) {
@@ -533,33 +593,39 @@ const Core = (() => {
   // The same website, profile or email always leads to the same saved result.
   const keyOf = async (p, ws) => `seen:${ws.id}:${p.mode || 'auto'}:${p.kind}:` + (p.kind === 'website' ? hostOf(p.url || '') : p.kind === 'linkedin' ? hostOf(p.url || '') + new URL(p.url || 'https://x').pathname.replace(/\/$/, '') : (await hash([p.text, p.sender_email])).slice(0, 32));
   // Websites that are plainly not a sales lead, or private, are never researched by themselves.
-  const NOT_LEADS = /(^|\.)(google|youtube|gmail|facebook|instagram|threads|twitter|x|whatsapp|telegram|discord|reddit|pinterest|tiktok|snapchat|linkedin|github|gitlab|stackoverflow|wikipedia|amazon|flipkart|ebay|myntra|netflix|spotify|hotstar|chatgpt|openai|claude|anthropic|perplexity|groq|mistral|cohere|huggingface|cloudflare|tavily|microsoft|microsoftonline|office|live|outlook|bing|duckduckgo|yahoo|msn|apple|icloud|notion|slack|zoom|canva|figma|dropbox|paypal|stripe|razorpay|paytm|phonepe|naukri|indeed|glassdoor|medium|quora|apollo|lusha|hubspot|salesforce|zoho)\.[a-z.]{2,6}$|(^|\.)(gov|nic|edu|ac|mil)(\.|$)|bank|(^|[.-])(login|signin|accounts?|auth|sso|mail|webmail|admin|app|my|portal|dashboard|console|intranet)\./i;
+  const NOT_LEADS = /(^|\.)(google|youtube|gmail|facebook|instagram|threads|twitter|x|whatsapp|telegram|discord|reddit|pinterest|tiktok|snapchat|linkedin|github|gitlab|stackoverflow|wikipedia|amazon|flipkart|ebay|myntra|netflix|spotify|hotstar|chatgpt|openai|claude|anthropic|perplexity|groq|mistral|cohere|huggingface|cloudflare|tavily|microsoft|microsoftonline|office|live|outlook|bing|duckduckgo|yahoo|msn|apple|icloud|notion|slack|zoom|canva|figma|dropbox|paypal|stripe|razorpay|paytm|phonepe|naukri|indeed|glassdoor|medium|quora|apollo|lusha|hubspot|salesforce|zoho|zerodha|groww|upstox|angelone|chase|wellsfargo|citi|citigroup|hsbc|barclays|barclaycard|lloyds|natwest|santander|monzo|revolut|wise|capitalone|americanexpress|amex|discover|fidelity|schwab|vanguard|robinhood|coinbase|binance|kotak|sbi|onlinesbi|sbicard|hdfc|icici|pnbindia|idfcfirst|cred|policybazaar|licindia|ing|bnpparibas|ubs|dbs|ocbc|uobgroup|anz|westpac|commbank|nab|paisabazaar|practo|1mg|pharmeasy|mychart|mychartcentral|zocdoc|webmd|patientaccess|healthline|teladoc|tinder|bumble|hinge|okcupid|match|grindr|shaadi|bharatmatrimony|jeevansathi|badoo|airbnb|booking|uber|swiggy|zomato|irctc|makemytrip)\.[a-z.]{2,6}$|(^|\.)nhs\.uk$|\.(bank|sbi|insurance|onl)$|(^|\.)(gov|nic|edu|ac|mil)(\.|$)|(?<!power|food|data|image|photo|sperm|seed)bank(?!s?ment|sy)|(^|[.-])(login|signin|accounts?|auth|sso|mail|webmail|admin|app|my|portal|dashboard|console|intranet)\./i;
   const worthALook = (url, own) => { const h = hostOf(url); return isPublic(url) && h !== own && !h.endsWith('.' + own) && !NOT_LEADS.test(h); };
+  // The few facts a score is made of, kept with every saved lead and history row so their scores follow your ICP too.
+  const basisOf = (d) => d.assess ? { fit: d.assess.fit, excluded: d.assess.excluded, interest: d.interest, profile: { companySize: d.companyProfile?.companySize || '', headquarters: d.companyProfile?.headquarters || '', address: d.companyProfile?.address || '' }, lead: { location: d.location || '' }, mode: d.mode, promotional: d.promotional } : undefined;
+  const scored = async (rows) => { const ws = await current(); return ws ? rows.map((r) => r.basis ? { ...r, score: typeof r.score === 'string' ? String(score(r.basis, ws.icp, homeOf(ws)).score ?? '') : score(r.basis, ws.icp, homeOf(ws)).score } : r) : rows; };
   // Every finished result, newest first, so a company or person is never researched twice.
   const remember = async (d) => {
     await cachePut(d.key, d);
-    await inOrder(async () => { const row = { key: d.key, kind: d.kind, mode: d.mode, name: d.clientName, role: d.designation, company: d.companyProfile?.companyName || d.companyName, domain: hostOf(d.companyProfile?.website || '') || d.domain, title: d.title, url: d.url, score: d.customerSuitability?.score, promotional: d.promotional === 'YES', at: d.at }; await set('recent', [row, ...(await get('recent', [])).filter((x) => x.key !== d.key)].slice(0, 1000)); });
+    await inOrder(async () => { const row = { basis: basisOf(d), key: d.key, kind: d.kind, mode: d.mode, name: d.clientName, role: d.designation, company: d.companyProfile?.companyName || d.companyName, domain: hostOf(d.companyProfile?.website || '') || d.domain, title: d.title, url: d.url, score: d.customerSuitability?.score, promotional: d.promotional === 'YES', at: d.at }; await set('recent', [row, ...(await get('recent', [])).filter((x) => x.key !== d.key)].slice(0, 1000)); });
   };
   async function* analyze(p) {
     const t0 = performance.now(), ev = (stage, data) => ({ stage, ms: Math.round(performance.now() - t0), data }), ws = await current();
     if (!ws) { yield ev('error', { message: 'Sign in first, so SarvāLens knows what you sell.' }); return; }
     const pageKey = await keyOf(p, ws), known = p.fresh ? null : await cacheGet(pageKey, Infinity);
     if (known?.assess) { yield ev('final', { ...await fresh(ws, known), cached: true }); return; }
+    if (p.auto && await holdBack(p, ws)) { yield ev('error', { message: 'This looks private, so it was left alone.' }); return; }
     if (p.kind === 'website' && !p.text) p = { ...p, text: 'Company website ' + hostOf(p.url || '') }; // the public site is read in the company step, without your sign-ins
-    const w = await prepare(p, ws), { kind, mode, text, facts, domain } = w; let skipped = 0;
-    if (w.files.length && !keysFor(await keys(), 'GEMINI_API_KEYS').length) { skipped = w.files.length; w.files = []; }
+    const w = await prepare(p, ws), { kind, mode, text, facts, domain } = w; let skipped = 0, noKey = false;
+    if (w.files.length && !keysFor(await keys(), 'GEMINI_API_KEYS').length) { skipped = w.files.length; w.files = []; noKey = true; }
+    if (facts.ours && !facts.email && !arr(p.recipients).length && String(p.sender_email).toLowerCase() === ws.user.email) { yield ev('error', { message: 'This is an email you sent, and SarvāLens couldn’t see who it went to. Open their reply instead.' }); return; }
     if (text.trim().length < 15 && !w.files.length) { yield ev('error', { message: 'There isn’t enough text here to work with. Open an email, a profile or a company website.' }); return; }
     yield ev('local', { kind, mode, facts, domain });
     try {
       const none = { profile: {}, people: [], sources: [], evidence: [], checks: [], removed: [], model: '' }, start = (d, n) => companyStep(ws, d, n, kind === 'website' && text.length > 200 ? { title: facts.subject, url: p.url || '', text: text.slice(0, 1500) } : null, p.fresh).then((v) => ({ v }), (e) => ({ failed: e }));
-      let company = domain || facts.company ? start(domain, facts.company) : null, step = null;
-      if (kind !== 'website') { step = await leadStep(ws, w); yield ev('lead', step.out); if (!company && step.out.companyName && step.out.promotional !== 'YES') company = start('', step.out.companyName); }
+      let company = kind === 'website' ? start(domain, facts.company) : null, step = null; // for an email, nothing of the sender's is contacted until it is clear that they aren't just selling something
+      if (kind !== 'website') { step = await leadStep(ws, w); skipped ||= step.skipped; yield ev('lead', step.out); if (step.out.promotional !== 'YES' && (domain || facts.company || step.out.companyName)) company = start(domain, facts.company || (domain ? '' : step.out.companyName)); }
       const got = company ? await company : {}, comp = got.v || none; if (kind === 'website' && !got.v) throw got.failed || new AIError('This website couldn’t be read.');
       const lead = step?.out || { promotional: 'NO', clientName: '', designation: '', mobile: '', telephone: '', clientEmail: '', location: '', address: '', companyName: '', enquiryFor: '', conclusion: '', recommendedSolution: { products: [], matchType: '' }, talkingPoints: [] };
       const cp = { companyName: lead.companyName, ...comp.profile }; if (!cp.companyName) cp.companyName = lead.companyName || domain; lead.companyName = Facts.fullName(cp.companyName, lead.companyName + ' ' + text); if (lead.companyName.length > cp.companyName.length && Facts.brandWords(cp.companyName).every((x) => lead.companyName.toLowerCase().includes(x))) cp.companyName = lead.companyName; else lead.companyName = cp.companyName;
       if (cp.companyName !== comp.profile.companyName) { const x = Facts.kindOf({ name: cp.companyName, said: cp.businessType || '', gstin: cp.gstin, size: cp.companySize }); Object.assign(cp, { businessType: x.label, kindIcon: x.icon, kind: x.kind }); }
+      if (step?.written && !Facts.whatsapp(lead.mobile)) lead.mobile = Facts.mobile(step.written, cp.country, homeOf(ws)); // now their country is known
       yield ev('company', cp);
-      const d = { ...lead, key: pageKey, title: facts.subject, domain, at: Date.now(), kind, mode, senderEmail: facts.email, url: p.url || '', companyProfile: cp, sources: comp.sources, checks: comp.checks, interest: step?.interest || {}, skippedFiles: skipped, companyFailed: !!got.failed };
+      const d = { ...lead, key: pageKey, title: facts.subject, domain, at: Date.now(), kind, mode, senderEmail: facts.email, url: p.url || '', companyProfile: cp, sources: comp.sources, checks: comp.checks, interest: step?.interest || {}, skippedFiles: skipped, skippedWhy: skipped ? noKey ? 'key' : 'busy' : '', shortened: !!step?.cut, companyKey: comp.key || '', companyFailed: !!got.failed };
       const me = d.clientName ? [{ name: d.clientName, title: d.designation, email: d.clientEmail, phone: d.mobile || d.telephone, linkedin: kind === 'linkedin' ? p.url : '', source: kind === 'linkedin' ? p.url : '', main: true }] : [];
       d.personas = [...me, ...comp.people.filter((x) => x.name.toLowerCase() !== d.clientName.toLowerCase())]; const same = comp.people.find((x) => x.name.toLowerCase() === d.clientName.toLowerCase()); if (same && me[0]) me[0].linkedin ||= same.linkedin;
       if (d.promotional !== 'YES') {
@@ -573,7 +639,7 @@ const Core = (() => {
   }
   // Used when your ICP has changed since a lead was saved. Nothing is researched again.
   async function rerate(d) {
-    const ws = await signedIn(), comp = await cacheGet(`company:5:${d.domain || (d.companyName || '').toLowerCase()}`, Infinity) || { evidence: [], checks: d.checks }, a = await assessStep(ws, d, comp), out = { ...d, assess: { ...a, chances: a.chances.length ? a.chances : d.assess?.chances || [] }, stale: false };
+    const ws = await signedIn(), comp = await cacheGet(d.companyKey || `company:5:${d.domain || (d.companyName || '').toLowerCase()}`, Infinity) || { evidence: [], checks: d.checks }, a = await assessStep(ws, d, comp), out = { ...d, assess: { ...a, chances: a.chances.length ? a.chances : d.assess?.chances || [] }, stale: false };
     out.customerSuitability = rate(ws, out); if (out.key) await remember(out); return out;
   }
   async function reply(d) {
@@ -592,40 +658,75 @@ WHAT WE FOUND: ${JSON.stringify((d.assess?.chances || []).map((c) => c.finding +
   // ---------- saved leads ----------
   const COLUMNS = { 'Generated On': 'savedAt', Source: 'kind', Direction: 'mode', 'Client Name': 'clientName', Designation: 'designation', 'Mobile Number': 'mobile', 'Client Email': 'clientEmail', Location: 'location', 'Company Name (Official)': 'companyName', 'Industry / Sector': 'industry', Website: 'website', GSTIN: 'gstin', 'Complete Address': 'address', 'Enquiry For': 'enquiryFor', 'Recommended Solution': 'ourProduct', Score: 'score', 'AI Summary': 'conclusion', Page: 'url' };
   const safe = (v) => { v = String(v ?? ''); return /^[=+\-@\t\r]/.test(v) ? "'" + v : v; }; // such text would run as a formula in a spreadsheet
-  const ident = (r) => (r.clientEmail || r.mobile || `${r.clientName || ''}|${r.companyName || ''}`).toLowerCase();
-  const leadRow = (d) => ({ clientEmail: d.clientEmail || '', mobile: d.mobile || '', clientName: d.clientName || '', companyName: d.companyProfile?.companyName || d.companyName || d.domain || '' });
+  const ident = (r) => r.id || legacyId(r), legacyId = (r) => (r.clientEmail || r.mobile || `${r.clientName || ''}|${r.companyName || ''}`).toLowerCase();
+  // Is this the same person? Two people may share info@company, and one person may be saved before and after their email is found.
+  function sameLead(a, b) {
+    const eq = (k) => !!a[k] && !!b[k] && a[k].toLowerCase().trim() === b[k].toLowerCase().trim(), clash = (k) => !!a[k] && !!b[k] && !eq(k);
+    if (a.id && a.id === b.id) return true; if (clash('clientName')) return false; if (eq('clientEmail') || eq('mobile')) return true; if (/linkedin\.com\/in\//.test(a.url || '') && eq('url')) return true;
+    return !clash('clientEmail') && !clash('mobile') && eq('companyName') && (eq('clientName') || (!a.clientName && !b.clientName));
+  }
+  const leadRow = (d) => ({ clientEmail: d.clientEmail || '', mobile: d.mobile || '', clientName: d.clientName || '', companyName: d.companyProfile?.companyName || d.companyName || d.domain || '', url: d.url || '' });
   async function saveLead(d) {
     const cp = d.companyProfile || {}, t = new Date(), row = { ...pairs(['kind', 'mode', 'clientName', 'designation', 'mobile', 'clientEmail', 'location', 'enquiryFor', 'conclusion', 'url'], (k) => String(d[k] || '')), ...pairs(['industry', 'website', 'gstin'], (k) => String(cp[k] || '')),
       companyName: cp.companyName || d.companyName || '', address: cp.address || d.address || '', ourProduct: d.recommendedSolution?.ourProduct || '', score: String(d.customerSuitability?.score ?? ''), savedAt: `${day()} ${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}` };
-    row.companyName ||= d.domain || cp.website || ''; const id = ident(row); if (id === '|') throw new Error('This result has no name, email, phone or company to save.');
-    const updated = await addLeads([row]), s = await get('sheet', {}); // saved here first; the Sheet copy never holds it up
+    row.companyName ||= d.domain || cp.website || ''; const basis = basisOf(d); if (basis) row.basis = basis; if (legacyId(row) === '|') throw new Error('This result has no name, email, phone or company to save.');
+    const { updated, ids: [id] } = await addLeads([row]), s = await get('sheet', {}); // saved here first; the Sheet copy never holds it up
     const sheet = !s.url ? null : (async () => { try { const r = await fetch(s.url, { method: 'POST', credentials: 'omit', body: JSON.stringify({ secret: s.secret, ident: id, headers: ['Lead ID', ...Object.keys(COLUMNS)], row: [safe(id), ...Object.values(COLUMNS).map((c) => safe(row[c]))] }), signal: AbortSignal.timeout(15000) }); return r.ok && (await r.json()).ok ? 'saved' : 'failed'; } catch { return 'failed'; } })();
     return { updated: updated > 0, sheet };
   }
   const addLeads = (rows) => inOrder(async () => {
-    const all = await get('leads', []); let updated = 0;
-    for (const r of rows) { const id = ident(r), i = all.findIndex((x) => ident(x) === id); if (i >= 0) { all.splice(i, 1); updated++; } all.unshift(r); }
-    await set('leads', all); return updated;
+    const all = withIds(await get('leads', [])), ids = []; let updated = 0;
+    for (const r of rows) {
+      const i = all.findIndex((x) => sameLead(x, r)), old = i >= 0 ? all.splice(i, 1)[0] : null, row = { ...old, ...Object.fromEntries(Object.entries(r).filter(([k, v]) => !old || v || !old[k])) }; if (old) updated++;
+      row.id = old?.id || (r.id && !all.some((x) => x.id === r.id) ? r.id : crypto.randomUUID()); ids.push(row.id); all.unshift(row);
+    }
+    await set('leads', all); return { updated, ids };
   });
-  const leadsCsv = async () => '\ufeff' + [Object.keys(COLUMNS), ...(await get('leads', [])).map((r) => Object.values(COLUMNS).map((c) => safe(r[c])))].map((r) => r.map((v) => /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\r\n');
+  // Leads saved before version 5.1 keep the ID they already have in your Google Sheet.
+  const withIds = (all) => { const used = new Set(all.map((r) => r.id).filter(Boolean)); return all.map((r) => { if (r.id) return r; let id = legacyId(r); if (used.has(id)) id = crypto.randomUUID(); used.add(id); return { ...r, id }; }); };
+  const leadsNow = () => inOrder(async () => { const all = await get('leads', []); if (all.every((r) => r.id)) return all; const next = withIds(all); await set('leads', next); return next; }).then(scored);
+  const FILE = { ...COLUMNS, 'Lead ID': 'id' };
+  // Removes one person everywhere: history, results, saved leads, contact lookups and the people list of their company. Hands back what was there, so it can be undone.
+  const forget = ({ key, lead }) => inOrder(async () => {
+    const all = await chrome.storage.local.get(null), d = key ? all['cache:' + key]?.value : null, who = d ? leadRow(d) : lead || {}, low = (s) => String(s || '').toLowerCase().trim(), name = low(who.clientName), marks = [who.clientEmail, name].map(low).filter((x) => x.length > 3), before = {}, gone = [], next = {};
+    const same = (x) => (key && x.key === key) || (legacyId(who) !== '|' && sameLead(leadRow(x), who));
+    for (const [k, v] of Object.entries(all)) {
+      if (k.startsWith('cache:seen:') && v.value && (k === 'cache:' + key || same(v.value))) gone.push(k); else if (k.startsWith('cache:enrich:') && marks.some((m) => low(k + JSON.stringify(v.value)).includes(m))) gone.push(k);
+      else if (k.startsWith('cache:company:') && name.includes(' ') && low(JSON.stringify([v.value?.people, v.value?.evidence])).includes(name)) next[k] = { ...v, value: { ...v.value, people: arr(v.value.people).filter((x) => low(x.name) !== name), evidence: arr(v.value.evidence).filter((x) => !low(x.title + ' ' + x.text).includes(name)) } };
+    }
+    next.recent = arr(all.recent).filter((r) => !gone.includes('cache:' + r.key) && r.key !== key); next.leads = arr(all.leads).filter((l) => !(lead && ident(l) === ident(lead)) && !(legacyId(who) !== '|' && sameLead(l, who)));
+    next.cacheIndex = Object.fromEntries(Object.entries(all.cacheIndex || {}).filter(([k]) => !gone.includes('cache:' + k)));
+    for (const k of [...gone, ...Object.keys(next)]) if (all[k] !== undefined) before[k] = all[k]; await chrome.storage.local.set(next); if (gone.length) await chrome.storage.local.remove(gone); return { before };
+  });
+  const leadsCsv = async () => '\ufeff' + [Object.keys(FILE), ...(await leadsNow()).map((r) => Object.values(FILE).map((c) => safe(r[c])))].map((r) => r.map((v) => /[",\n\r]/.test(v) ? '"' + v.replace(/"/g, '""') + '"' : v).join(',')).join('\r\n');
   function readCsv(text) {
     const rows = [[]]; let cell = '', q = false; text = text.replace(/^\ufeff/, '');
     for (let i = 0; i < text.length; i++) { const c = text[i]; if (q) { if (c !== '"') cell += c; else if (text[i + 1] === '"') { cell += c; i++; } else q = false; } else if (c === '"') q = true; else if (c === ',') { rows.at(-1).push(cell); cell = ''; } else if (c === '\n') { rows.at(-1).push(cell); cell = ''; rows.push([]); } else if (c !== '\r') cell += c; }
     if (cell || rows.at(-1).length) rows.at(-1).push(cell);
-    const head = rows.shift().map((h) => COLUMNS[h.trim()]);
+    const head = rows.shift().map((h) => FILE[h.trim()]);
     if (!head.includes('clientName')) throw new Error('This file doesn’t look like a SarvāLens lead list.');
     return rows.filter((r) => r.length > 1).map((r) => Object.fromEntries(head.map((h, i) => [h, (r[i] || '').replace(/^'(?=[=+\-@])/, '')]).filter(([h]) => h)));
   }
 
   // ---------- backup ----------
-  const isData = (k) => k === 'leads' || k === 'recent' || k === 'auto' || k.startsWith('cache:seen:') || k === 'ui' || k === 'enrich' || k === 'activeWs' || k.startsWith('ws:');
+  const isData = (k) => k === 'leads' || k === 'recent' || k === 'auto' || k.startsWith('cache:seen:') || k === 'ui' || k === 'enrich' || k === 'privacy' || k.startsWith('cache:company:') || k === 'activeWs' || k.startsWith('ws:');
   const backup = async () => ({ app: 'SarvaLens', version: 3, savedAt: new Date().toISOString(), data: Object.fromEntries(Object.entries(await chrome.storage.local.get(null)).filter(([k]) => isData(k))) }); // keys are never included
   async function restore(text) {
     if (!text.trimStart().startsWith('{')) { const rows = readCsv(text).reverse(); await addLeads(rows); return { leads: rows.length }; }
     let b; try { b = JSON.parse(text); } catch { throw new Error('This backup file is damaged.'); }
     if (b.app !== 'SarvaLens' || !b.data) throw new Error('This isn’t a SarvāLens backup.');
-    const { leads = [], ...rest } = Object.fromEntries(Object.entries(b.data).filter(([k]) => isData(k)));
-    await chrome.storage.local.set(rest); await addLeads(arr(leads).reverse()); return { leads: arr(leads).length };
+    const { leads = [], recent = [], ...rest } = Object.fromEntries(Object.entries(b.data).filter(([k]) => isData(k)));
+    for (const [k, v] of Object.entries(rest)) if (k.startsWith('ws:')) { // a damaged profile is left out, so it can't stop new leads from being looked at
+      if (!v || v.id !== k.slice(3) || !isEmail(v.user?.email || '')) delete rest[k]; else rest[k] = { ...v, user: { name: '', title: '', phone: '', ...v.user }, company: cleanCompany(v.company || {}), icp: cleanIcp(v.icp || {}), edited: { company: list(v.edited?.company), icp: list(v.edited?.icp) } };
+    }
+    if (rest.activeWs && !rest['ws:' + rest.activeWs]) delete rest.activeWs;
+    if (rest.enrich) { // a service you added yourself keeps its key only if the file names the same address
+      const now = (await get('enrich', {})).custom || [], k = await keys(), odd = arr(rest.enrich.custom).filter((c) => k['ENRICH_' + String(c?.id).toUpperCase()] && now.find((x) => x.id === c.id)?.url !== c.url).map((c) => c.id), mine = now.filter((x) => odd.includes(x.id));
+      rest.enrich = { ...rest.enrich, custom: [...arr(rest.enrich.custom).filter((c) => !odd.includes(c?.id)), ...mine] };
+    }
+    await chrome.storage.local.set(rest);
+    await inOrder(async () => { const all = new Map(); for (const r of [...await get('recent', []), ...arr(recent)]) if (r?.key && !(all.get(r.key)?.at >= r.at)) all.set(r.key, r); await set('recent', [...all.values()].sort((a, b) => (b.at || 0) - (a.at || 0)).slice(0, 1000)); });
+    await addLeads(arr(leads).reverse()); return { leads: arr(leads).length };
   }
 
   // ---------- usage and health ----------
@@ -663,21 +764,23 @@ WHAT WE FOUND: ${JSON.stringify((d.assess?.chances || []).map((c) => c.finding +
     },
     '/keys/remove': async ({ name, service, index }) => { const n = service ? Enrich.keyName(service) : name, k = await keys(); await dropKeys([[n, listOf(k[n])[index]]]); return service ? Enrich.status() : health(); },
     '/enrich/key': async ({ service, key }) => { if (!(await Enrich.settings()).order.includes(service)) throw new Error('Unknown service.'); const list = listOf(String(key).trim().replace(/[\s,;]+/g, ',')); if (!list.length) throw new Error('Paste a key first.'); await addKeys({ [Enrich.keyName(service)]: list.join(',') }); return { status: await Enrich.status(), check: await Enrich.check(service) }; },
-    '/known': async (p) => { const ws = await current(), d = ws && await cacheGet(await keyOf(p, ws), Infinity); return d?.assess ? fresh(ws, d) : null; }, '/rerate': rerate,
-    '/leads/has': async (d) => { const id = ident(leadRow(d)); return id !== '|' && (await get('leads', [])).some((x) => ident(x) === id); },
+    '/known': async (p) => { const ws = await current(), d = ws && await cacheGet(await keyOf(p, ws), Infinity); return d?.assess ? fresh(ws, d) : null; }, '/rerate': rerate, '/score': async (d) => d.assess ? { ...d, customerSuitability: rate(await signedIn(), d) } : d, '/hold': async (p) => holdBack(p, await current()),
+    '/privacy': async (b) => { if (b) await set('privacy', { internal: b.internal !== false, codes: b.codes !== false }); return privacy(); },
+    '/leads/has': async (d) => { const r = leadRow(d); return legacyId(r) !== '|' && (await get('leads', [])).some((x) => sameLead(x, r)); },
     '/people': async (d) => { const ws = await signedIn(), more = await Enrich.people(d.companyProfile?.website || d.domain, ws.icp.positions), have = new Set((d.personas || []).map((x) => x.name.toLowerCase())); return more.filter((x) => !have.has(x.name.toLowerCase())); },
-    '/recent': async () => ({ recent: await get('recent', []) }), '/recent/open': async ({ key }) => fresh(await signedIn(), await cacheGet(key, Infinity)), '/remember': async (d) => { if (d.key) await remember(d); return {}; },
+    '/recent': async () => ({ recent: await scored(await get('recent', [])) }), '/recent/open': async ({ key }) => fresh(await signedIn(), await cacheGet(key, Infinity)), '/remember': async (d) => { if (d.key) await remember(d); return {}; },
     '/recent/clear': () => inOrder(async () => { const all = Object.keys(await chrome.storage.local.get(null)).filter((x) => x.startsWith('cache:')); await chrome.storage.local.remove([...all, 'cacheIndex', 'recent']); return {}; }),
+    '/forget': forget, '/forget/undo': ({ before }) => inOrder(async () => { await chrome.storage.local.set(before); return {}; }),
     '/usage': (b) => health(b?.check), '/workspace': async () => { const k = await keys(); return { workspace: await current(), hasKey: hasAi(k) }; },
     '/workspace/signin': async (b) => ({ workspace: await signIn(b) }), '/workspace/signout': async () => { await set('activeWs', ''); return {}; }, '/workspace/save': saveWorkspace,
-    '/reply': reply, '/leads/save': saveLead, '/leads/list': async () => ({ leads: await get('leads', []) }), '/leads/csv': leadsCsv,
-    '/leads/delete': ({ id }) => inOrder(async () => { await set('leads', (await get('leads', [])).filter((r) => ident(r) !== id)); return {}; }),
+    '/reply': reply, '/leads/save': saveLead, '/leads/list': async () => ({ leads: await leadsNow() }), '/leads/csv': leadsCsv,
+    '/leads/delete': ({ id }) => inOrder(async () => { await set('leads', (await get('leads', [])).filter((r) => ident(r) !== id)); return {}; }), '/leads/undo': ({ lead, at }) => inOrder(async () => { const all = await get('leads', []); if (!all.some((r) => ident(r) === ident(lead))) { all.splice(at, 0, lead); await set('leads', all); } return {}; }),
     '/enrich': (d) => Enrich.run(d), '/enrich/settings': (b) => b && 'order' in b ? Enrich.save(b) : Enrich.status(), '/enrich/check': async ({ service }) => Enrich.check(service),
     '/backup': backup, '/restore': ({ text }) => restore(text), '/sheet': async (b) => { if (b && 'url' in b) { if (b.url && !/^https:\/\/script\.google\.com\/.+\/exec$/.test(b.url)) throw new Error('Paste the web app address that ends with /exec.'); await set('sheet', { url: b.url, secret: b.secret || (await get('sheet', {})).secret || '' }); } const s = await get('sheet', {}); return { url: s.url || '', hasSecret: !!s.secret }; },
     '/erase': async () => { await chrome.storage.local.clear(); return {}; },
   };
-  return { AI, SEARCH, ROUTES, worthALook, keysFor, listOf, tail, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, domainOf, hostOf, uniq, ident,
-    test: { gstinOk, latestMessage, forwardedSender, signature, contacts, supported, fullDate, score, prepare, rate, companySources, readKeys, readCsv, attachment, htmlText, INTEREST, paused, ask, cleanCompany, cleanIcp } };
+  return { AI, SEARCH, ROUTES, worthALook, keysFor, listOf, tail, STREAMS: { '/analyze': analyze, '/workspace/build': build }, get, set, keys, count, usage, none, cacheGet, cachePut, post, isPublic, isEmail, sameFirm, baseOf, mobile: (raw, country) => current().then((ws) => Facts.mobile(raw, country, ws ? homeOf(ws) : 'IN')), domainOf, hostOf, uniq, ident,
+    test: { holdBack, sameLead, placeIn, fit, isFree, gstinOk, latestMessage, forwardedSender, signature, contacts, supported, fullDate, score, prepare, rate, companySources, readKeys, readCsv, attachment, htmlText, INTEREST, paused, ask, cleanCompany, cleanIcp } };
 })();
 
 const api = async (path, body) => Core.ROUTES[path](body);
