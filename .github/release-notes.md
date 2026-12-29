@@ -2,6 +2,10 @@
 
 If you chose a folder under Settings, Updates, this version installs by itself when Chrome runs SarvāLens from that folder. If Updates shows "One step left", follow the step once.
 
+- **Fixed in 5.1.1:** the preview in Settings shows its background straight away.
+
+New in 5.1:
+
 - **New design.** A calmer panel with living backgrounds for all five themes, a score ring that changes colour with the score, and smooth movement throughout.
 - **Private emails stay private.** Emails between colleagues, one-time codes and password emails are no longer sent to an AI by themselves. Change this under Settings, Your data.
 - **Nothing gets lost.** Requests that start with "On" are read in full, long emails keep their attachments, and two people who share one address stay two leads.
