@@ -133,7 +133,7 @@ class LiveSky {
 const skies = new Set(), calm = matchMedia('(prefers-reduced-motion: reduce)'); let ticking = 0, lastFrame = 0, moved = 0, liveOn = true;
 const skyCue = (what, node) => { if (liveOn && !calm.matches) for (const s of skies) if (s.f && s.host.parentElement?.contains(node || document.body)) s.cue(what, node); };
 function tick(now) {
-  ticking = skies.size ? requestAnimationFrame(tick) : 0; let busy = false; for (const s of skies) { if (!s.host.isConnected) { skies.delete(s); s.gl?.getExtension('WEBGL_lose_context')?.loseContext(); continue; } busy ||= s.T - s.used < 2.5; }
+  ticking = skies.size ? requestAnimationFrame(tick) : 0; let busy = false; for (const s of skies) { if (s.host.isConnected) s.shown = true; else if (!s.shown) continue; else { skies.delete(s); s.gl?.getExtension('WEBGL_lose_context')?.loseContext(); continue; } busy ||= s.T - s.used < 2.5; }
   const gap = now - lastFrame; if (!busy && gap < 30) return; lastFrame = now; const still = calm.matches || !liveOn;
   for (const s of skies) { s.frame(now, still); if (!still && busy && s.q > .5) { s.slow = s.slow * .95 + Math.min(gap, 100) * .05; if (s.slow > 27 && s.T > 43) { s.q *= .8; s.slow = 0; } } } // too slow: draw fewer points
   if (!still && now - moved < 400) shine();
