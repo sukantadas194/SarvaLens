@@ -25,9 +25,14 @@
     const body = bodies[bodies.length - 1];
     if (!body) return { error: 'Open an email first.' };
     const pane = body.closest('[role="main"]') || document.body;
-    const sender = pane.innerText.match(/([^\n<]{0,60})<([\w.+-]+@[\w.-]+\w)>/);
+    // Between the message before this one and its own text stand the sender and everyone it was sent to.
+    const before = bodies.at(-2), above = (el) => (body.compareDocumentPosition(el) & 2) && !el.contains(body) && !(before && (before.contains(el) || !(before.compareDocumentPosition(el) & 4)));
+    const MAIL = /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, near = [...pane.querySelectorAll('span, div, button, a, [title], [aria-label], [email]')].filter(above), seen = [];
+    for (const el of near) for (const t of [el.childElementCount ? '' : el.textContent, el.getAttribute('title'), el.getAttribute('aria-label'), el.getAttribute('email'), el.getAttribute('href')]) for (const m of (t || '').match(MAIL) || []) if (!seen.includes(m.toLowerCase())) seen.push(m.toLowerCase());
+    const head = near.map((el) => el.childElementCount ? '' : el.textContent).join('\n'), sender = head.match(/([^\n<]{0,60})<([\w.+-]+@[\w.-]+\w)>/) || pane.innerText.match(/([^\n<]{0,60})<([\w.+-]+@[\w.-]+\w)>/) || (seen[0] ? [seen[0], '', seen[0]] : null);
+    const unread = near.some((el) => /attachment/i.test(el.getAttribute('aria-label') || ''));
     return { kind: 'email', app: 'Outlook', title: clean(pane.querySelector('[role="heading"]')?.innerText), text: clean(body.innerText),
-      sender_email: sender?.[2] || '', sender_name: clean(sender?.[1]), files: [], url: location.href };
+      sender_email: sender?.[2] || '', sender_name: clean(sender?.[1]), recipients: seen.filter((x) => x !== sender?.[2]?.toLowerCase()), files: [], unread, url: location.href };
   }
 
   if (/(^|\.)linkedin\.com$/.test(host) && /^\/in\//.test(location.pathname)) {

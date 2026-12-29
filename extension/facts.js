@@ -15,12 +15,37 @@ const Facts = (() => {
   const placeRe = new RegExp(`(?<![\\p{L}\\p{N}])(${PLACES.map((p) => esc(p[0])).join('|')})(?![\\p{L}\\p{N}])`, 'giu'), placeOf = new Map(PLACES.map((p) => [p[0].toLowerCase(), p]).reverse());
   // The country a place is in. The country's own name counts more than a city, and the end of an address more than its start.
   function countryOf(text) {
-    let best = null; for (const m of String(text || '').matchAll(placeRe)) { const p = placeOf.get(m[0].toLowerCase()); if (p && (!best || p[2] >= best[2])) best = p; }
-    return best?.[1] || (/\b[1-9]\d{2}\s?\d{3}\b/.test(text || '') && /\b(PIN|Pincode|Dist|Tehsil)\b/i.test(text) ? 'IN' : '');
+    let best = null, name = null; text = String(text || '');
+    for (const m of text.matchAll(placeRe)) { const p = placeOf.get(m[0].toLowerCase()); if (!p) continue; if (SURNAME.test(m[0]) && /\p{Lu}\p{Ll}+ $/u.test(text.slice(Math.max(0, m.index - 25), m.index))) name = p; else if (!best || p[2] >= best[2]) best = p; } // “Michael Jordan” is a person when another place is named too
+    best ||= name; return best?.[1] || (/\b[1-9]\d{2}\s?\d{3}\b/.test(text || '') && /\b(PIN|Pincode|Dist|Tehsil)\b/i.test(text) ? 'IN' : '');
+  }
+  // Across a whole website, the country named most often is home. One export market mentioned last is not.
+  const SURNAME = /^(jordan|georgia|chad|israel|cyprus|kenya|dallas|austin|houston|florence|victoria|sydney|chelsea)$/i;
+  function mainCountry(text) {
+    const n = new Map(), maybe = new Map(); text = String(text || '');
+    for (const m of text.matchAll(placeRe)) { const p = placeOf.get(m[0].toLowerCase()); if (!p) continue; const into = SURNAME.test(m[0]) && /\p{Lu}\p{Ll}+ $/u.test(text.slice(Math.max(0, m.index - 25), m.index)) ? maybe : n; into.set(p[1], (into.get(p[1]) || 0) + p[2]); }
+    return [...(n.size ? n : maybe)].sort((a, b) => b[1] - a[1])[0]?.[0] || countryOf(n.size ? '' : text);
   }
   const tldCountry = (host) => { const t = String(host || '').split('.').pop().toUpperCase(); return t === 'UK' ? 'GB' : ISO.includes(t) && !/^(CO|ME|TV|LA)$/.test(t) ? t : ''; };
   const DIAL = [['91', 'IN'], ['971', 'AE'], ['44', 'GB'], ['61', 'AU'], ['64', 'NZ'], ['65', 'SG'], ['966', 'SA'], ['974', 'QA'], ['968', 'OM'], ['965', 'KW'], ['973', 'BH'], ['49', 'DE'], ['33', 'FR'], ['31', 'NL'], ['39', 'IT'], ['34', 'ES'], ['41', 'CH'], ['353', 'IE'], ['977', 'NP'], ['880', 'BD'], ['94', 'LK'], ['27', 'ZA'], ['254', 'KE'], ['234', 'NG'], ['60', 'MY'], ['66', 'TH'], ['62', 'ID'], ['63', 'PH'], ['84', 'VN'], ['81', 'JP'], ['82', 'KR'], ['86', 'CN'], ['55', 'BR'], ['52', 'MX'], ['90', 'TR'], ['972', 'IL'], ['48', 'PL'], ['46', 'SE'], ['47', 'NO'], ['45', 'DK']];
   function dialCountry(text) { const n = {}; for (const m of String(text || '').matchAll(/(?:\+|\b00)(\d[\d\s().-]{8,16})/g)) { const d = m[1].replace(/\D/g, ''), hit = DIAL.find(([p]) => d.startsWith(p)); if (hit) n[hit[1]] = (n[hit[1]] || 0) + 1; } return Object.entries(n).sort((a, b) => b[1] - a[1])[0]?.[0] || ''; }
+  // One way to write a mobile number: ten digits for India, and + with the country code for everywhere else.
+  // Without a country code, the person's own country decides. When that isn't clear, the number is kept as written and can't be used for WhatsApp.
+  const CODE = { US: '1', CA: '1', ...Object.fromEntries(DIAL.map(([d, c]) => [c, d]).reverse()) };
+  function mobile(raw, country, home) {
+    raw = String(raw || '').trim(); let d = raw.replace(/\D/g, ''); if (d.length < 6) return ''; let plus = /^\(?\+/.test(raw); if (!plus && d.startsWith('00')) { plus = true; d = d.slice(2); }
+    const indian = d.match(/^(?:91|0)?([6-9]\d{9})$/)?.[1]; if (plus) return d.startsWith('91') && indian ? indian : '+' + d.replace(/^(44|49|33|31|61|64|971|966)0/, '$1');
+    if (/^91[6-9]\d{9}$/.test(d) && (!country || country === 'IN')) return indian;
+    if (country === 'IN' || (!country && home === 'IN')) { if (indian) return indian; } else if (country && CODE[country]) {
+      const c = CODE[country], ten = c === '1'; if (ten ? /^1?[2-9]\d{9}$/.test(d) : !(indian && home === 'IN' && !d.startsWith('0'))) return '+' + (d.startsWith(c) && d.length > (ten ? 10 : 10) ? d : c + (country === 'IT' ? d : d.replace(/^0/, '')));
+    }
+    return /^[6-9]\d{9}$/.test(raw) ? `${raw.slice(0, 3)}-${raw.slice(3, 6)}-${raw.slice(6)}` : raw.slice(0, 30);
+  }
+  const whatsapp = (m) => /^\+\d{8,15}$/.test(m || '') ? m.slice(1) : /^[6-9]\d{9}$/.test(m || '') ? '91' + m : '';
+  // A purchase order or invoice number can look just like a mobile number.
+  const LABEL = /(?:\bp\.?\s?o\.?|\border|\binv(?:oice)?|\bbill|\bref(?:erence)?|\bticket|\btracking|\bawb|\bdocket|\bconsignment|\baccount|\ba\/c|\bacc?t?|\bquot(?:e|ation)|\brfq|\bserial|\bpart|\bbatch|\butr|\btransaction|\bcustomer|\bcase|\bapplication|\btender)\s*(?:no|nos|number|num|id|code|#)?\s*\.?\s*[:#=-]?\s*(?:is\s*)?$/i;
+  const labelled = (text, at) => LABEL.test(text.slice(Math.max(0, at - 40), at).split('\n').pop());
+
   const stateCode = (text) => { const m = [...String(text || '').matchAll(placeRe)].map((x) => placeOf.get(x[0].toLowerCase())[0]).map((n) => STATES[n] || CITY[n]).filter(Boolean); return m.at(-1) || ''; };
 
   // ---------- tax and registration numbers ----------
@@ -122,5 +147,5 @@ const Facts = (() => {
     if (stack.length) add(0, 'Built with ' + stack.join(', ') + (wp ? ' ' + wp[1] : ''));
     return out;
   }
-  return { countryOf, countryName, tldCountry, dialCountry, stateCode, taxName, taxLook, findTax, gstinOk, fullName, kindOf, KINDS, socials, SOCIAL, range, sizeFit, placeFit, sortPlaces, audit, brandWords, ISO, TAX };
+  return { countryOf, mainCountry, mobile, whatsapp, labelled, countryName, tldCountry, dialCountry, stateCode, taxName, taxLook, findTax, gstinOk, fullName, kindOf, KINDS, socials, SOCIAL, range, sizeFit, placeFit, sortPlaces, audit, brandWords, ISO, TAX };
 })();

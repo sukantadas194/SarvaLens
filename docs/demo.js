@@ -15,7 +15,9 @@ const DEMOS = {
 const at = (id) => document.getElementById(id), look = { ...defaults(), theme: 'globe' }, still = matchMedia('(prefers-reduced-motion: reduce)').matches;
 let open = 'email', shown = null, turn = 0;
 const act = (b) => toast({ save: 'In the real panel, this saves the lead', reply: 'In the real panel, this writes the message', whatsapp: 'In the real panel, this opens WhatsApp', enrich: 'In the real panel, this asks your contact services', refresh: 'In the real panel, this researches them again' }[b.id] || 'Works in the real panel');
-const paint = (d, loading) => { shown = [d, loading]; at('side').replaceChildren(...drawResult(d, look, { loading, onAction: act, preview: true, positions: ['Operations Head', 'Founder', 'IT Manager', 'Marketing Head'], onPersona: () => toast('In the real panel, this asks your contact services'), onPeople: () => toast('In the real panel, this looks for more people') }).filter(Boolean)); };
+// The moving sky stays when only the lead changes.
+const skyNow = () => { const old = at('side').querySelector(':scope > .sky'); return old?.classList.contains(SKY[look.theme]) ? old : skyFor(look); };
+const paint = (d, loading) => { shown = [d, loading]; at('side').replaceChildren(...[skyNow()].filter(Boolean), ...drawResult(d, look, { loading, onAction: act, preview: true, positions: ['Operations Head', 'Founder', 'IT Manager', 'Marketing Head'], onPersona: () => toast('In the real panel, this asks your contact services'), onPeople: () => toast('In the real panel, this looks for more people') }).filter(Boolean)); };
 async function play(id, quick) {
   open = id; const mine = ++turn, x = DEMOS[id], full = { ...x.lead, companyProfile: x.company || retail, sources: x.sources || sources, at: Date.now() }, wait = (ms) => new Promise((r) => setTimeout(r, quick || still ? 0 : ms));
   at('pick').replaceChildren(...Object.entries(DEMOS).map(([k, v]) => el('button', { role: 'tab', 'aria-selected': String(k === id), onclick: () => play(k) }, icon(v.tab[0], 17), v.tab[1])));

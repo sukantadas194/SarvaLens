@@ -12,6 +12,12 @@ const Updates = (() => {
   const access = async (h, ask) => h ? (ask ? h.requestPermission({ mode: 'readwrite' }) : h.queryPermission({ mode: 'readwrite' })) : 'none';
   const readManifest = async (h) => { try { return JSON.parse(await (await (await h.getFileHandle('manifest.json')).getFile()).text()); } catch { return null; } };
 
+  // Is this folder the very copy Chrome is running? A small file written there must be readable at SarvāLens's own address.
+  async function running(h) {
+    const name = 'update-check.txt', mark = crypto.randomUUID();
+    try { const w = await (await h.getFileHandle(name, { create: true })).createWritable(); await w.write(mark); await w.close(); return await (await fetch(chrome.runtime.getURL(name), { cache: 'no-store' })).text() === mark; } catch { return false; } finally { await h.removeEntry?.(name).catch(() => {}); }
+  }
+
   async function latest(force) {
     const seen = await Core.get('latest', null); if (!force && seen && Date.now() - seen.at < 6 * 36e5) return seen.version;
     const version = String((await json(API + '/releases/latest')).tag_name).replace(/^v/, ''); if (!/^\d+\.\d+\.\d+$/.test(version)) throw new Error('GitHub gave an unexpected answer.');
@@ -28,8 +34,8 @@ const Updates = (() => {
   // off: not set up. ask: Chrome wants a click. wrong: Chrome runs SarvāLens from another folder. on: all automatic.
   async function status() {
     if (store) return { state: 'store', version: now.version };
-    const h = await folder(), a = await access(h), tried = await Core.get('updated', null);
-    return { version: now.version, latest: (await Core.get('latest', null))?.version, state: !h ? 'off' : a !== 'granted' ? 'ask' : (await readManifest(h))?.version !== now.version && !tried?.pending ? 'wrong' : 'on', place: h?.name };
+    const h = await folder(), a = await access(h);
+    return { version: now.version, latest: (await Core.get('latest', null))?.version, state: !h ? 'off' : a !== 'granted' ? 'ask' : await running(h) ? 'on' : 'wrong', place: h?.name };
   }
   async function choose() {
     let h = await showDirectoryPicker({ mode: 'readwrite', id: 'sarvalens' }), found = await readManifest(h);
@@ -41,14 +47,15 @@ const Updates = (() => {
   const allow = async () => { await access(await folder(), true); return status(); };
   async function update(force) {
     const v = await latest(force); if (store || !newer(v, now.version)) return 'current';
-    const h = await folder(); if (await access(h) !== 'granted' || (await readManifest(h))?.key !== now.key) return 'manual';
+    const h = await folder(); if (await access(h) !== 'granted' || (await readManifest(h))?.key !== now.key || !await running(h)) return 'manual';
     await write(h, v); await Core.set('updated', { version: v, pending: true }); return 'ready';
   }
   // Called when the panel opens. The restart waits until the panel is closed, so nothing disappears while you read.
   async function panel() {
     const last = await Core.get('updated', null); if (last?.pending && last.version === now.version) { await Core.set('updated', { version: now.version }); toast(`Updated to ${now.version}`); }
     chrome.runtime.connect({ name: 'panel' });
+    if (store || !await folder()) return; // without automatic updates, GitHub is never contacted by itself
     try { if (await update() === 'manual') chrome.runtime.sendMessage({ badge: true }).catch(() => {}); } catch { /* tried again later */ }
   }
-  return { status, choose, allow, update, latest, panel, restart: () => chrome.runtime.reload(), test: { newer, sha } };
+  return { status, choose, allow, update, latest, panel, restart: () => chrome.runtime.reload(), test: { newer, sha, running } };
 })();

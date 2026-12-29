@@ -85,7 +85,7 @@ A [Tavily](https://app.tavily.com) or [Serper](https://serper.dev/api-keys) key 
 
 ## Privacy
 
-With the panel open and **Auto** on, SarvāLens reads the email or LinkedIn profile you have open, and the public website of the company you're visiting. It sends that text to the AI service whose key you added. Search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. It is built to leave banks, government sites, social networks and web apps alone. Switch Auto off to decide each time.
+With the panel open and **Auto** on, SarvāLens reads the email or LinkedIn profile you have open, and the public website of the company you're visiting. It sends that text to the AI service whose key you added. Search services receive names and domains to look up, and contact details go to an enrichment service only when you use one. It is built to leave banks, government sites, social networks and web apps alone. Emails between colleagues and emails with one-time codes are skipped too, unless you change that under Settings, **Your data**. Switch Auto off to decide each time.
 
 Your keys, leads and results stay in your browser. There is no SarvāLens server and no tracking.
 
@@ -112,6 +112,7 @@ To try your changes, press **Load unpacked** on the Extensions page and choose t
 | `extension/enrich.js` | The contact services |
 | `extension/prompts.js` | Instructions for the AI |
 | `extension/panel.js`, `settings.js`, `ui.js` | The side panel, the settings page and what they share |
+| `extension/sky.js`, `fire.js`, `scenes.js`, `live.js`, `motion.js`, `img/` | The moving backgrounds and small movements |
 | `apps-script/` | Optional copy of your leads to a Google Sheet |
 | `extension/updates.js` | Automatic updates without a store |
 | `docs/` | The website. Run `docs/sync.sh` after changing the panel, because the website shows the real one |
